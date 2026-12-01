@@ -1,7 +1,8 @@
 # Tizen Retro Loader — resumo do projeto (leia antes de começar)
 
-Projeto do Anderson. Responder sempre em **português**, um passo de cada vez,
-devagar quando ele estiver na frente da TV. Atualizar este arquivo no fim de cada etapa.
+Responder sempre em **português**, um passo de cada vez, devagar quando o usuário
+estiver na frente da TV. Este arquivo guarda só o contexto do projeto; o estado e os
+próximos passos ficam em `PENDENCIAS.md`, atualizado no fim de cada etapa.
 
 ## O que é
 App web (.wgt) para TV Samsung Tizen que roda RetroArch (WebAssembly) com
@@ -9,13 +10,14 @@ biblioteca em cover flow. Fork de `Sype0/retroarch-tizen` (v0.3.2, RetroArch 1.2
 Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.4.0**.
 
 ## Ambiente do usuário
-- TV **QN50Q60DAGXZD** (Q60D 2024), **Tizen 9.0 / Chromium 120**, IP **192.168.0.151**,
-  1 GB livre. Modo desenvolvedor ativo; Host PC IP = celular Galaxy S26 (192.168.0.11, DHCP).
-- Instalação: app **Apps2Samsung** no S26 → Instalar → *Arquivo WGT/TPK* (ele re-assina).
+- TV **QN50Q60DAGXZD** (Q60D 2024), **Tizen 9.0 / Chromium 120**, 1 GB livre.
+  Modo desenvolvedor ativo; o Host PC IP aponta para o celular Android usado na instalação.
+  IPs e detalhes da rede local ficam só na memória local (`.claude/memory`), nunca aqui.
+- Instalação: app **Apps2Samsung** no celular → Instalar → *Arquivo WGT/TPK* (ele re-assina).
 - Controles: DualSense (PS5) via Bluetooth; iPega (modelo não informado).
   Controle remoto SolarCell: botão ⚙/123 abre teclado com cores (vermelho/0 = menu RetroArch).
 - Pendrive na USB de cima (5V 0.5A), exFAT, jogos em `roms/<console>`, BIOS em `/bios`.
-- PC: Ryzen 5 (3200G/3400G, Vega), 2×8 GB DDR4 — opção futura para Moonlight/Batocera.
+- PC com GPU integrada: opção futura para Moonlight/Batocera.
 
 ## Estrutura
 - `app/app.js` — launcher original + [plus]: BIOS do pendrive (`/bios` → system/ e ROM dir),
@@ -39,29 +41,21 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
 - 0.4.0 na TV: canais e cover flow ok, identificação ok, **capas NÃO apareceram**.
   Diagnóstico: `thumbnails.libretro.com` dá *not found* na rede dele; GitHub abre.
 
-## Pendências (próxima versão)
-1. **Capas** — o app JÁ baixa de `raw.githubusercontent.com/libretro-thumbnails/...`
-   (não usa thumbnails.libretro.com). Pasta `retroarchplus` apareceu **vazia** no pendrive:
-   `createDirectory` funcionou, mas a gravação de arquivos (`openFile(path,"w")`) deve ter
-   falhado. Bug confirmado no código: quando a gravação falha, `fetchCover` devolve
-   `{remote}` mas `updateCovers` não limpa `lib.urls[...]` → a capa remota só aparece ao
-   reabrir a biblioteca. Corrigir: usar a URL remota/blob na hora, mostrar erro de gravação
-   na tela, testar API de escrita alternativa (resolve "rw" + createFile/openStream).
-2. **Vídeo pré-configurado**: `video_vsync = "false"` nos defaults.
-3. **PAL/NTSC automático** pela região do nome identificado ((Europe) → PAL).
-4. **Zip**: arcade sempre zip intacto; console → descompactar na memória antes do core
-   (detectar extensão interna, ex. `.32x` dentro do zip). `.rar` precisa de lib extra.
-5. 32X: PicoDrive trava ao iniciar ("unreachable").
-6. Remover reset do botão Share/Select; sons/música estilo Wii opcionais.
-7. Projeto futuro: remake do Kenseiden na Godot (só quando ele pedir).
+## Fluxo Git (repositório público)
+- Ao começar: `git pull` no `main` antes de qualquer alteração.
+- Trabalhar num branch `claude/<assunto>`; nunca commitar direto no `main`.
+- Ao fechar a etapa: testes passando, conferir `git diff --cached` (nada pessoal: IPs,
+  caminhos do PC, `.claude/memory`, `settings.local.json`), commit, push do branch.
+- O usuário revisa e faz o merge no GitHub. Push só com o OK dele.
 
 ## Como publicar uma versão (padrão para os projetos)
-- Claude altera o código, sobe a versão em `tizen/config.xml` e faz push no `main`.
+- Claude altera o código e sobe a versão em `tizen/config.xml` num branch; o usuário
+  faz o merge no `main`.
 - Esta sessão **não pode criar Releases** pela API → existe o fluxo
-  `.github/workflows/release.yml`: Anderson abre **Actions → Publicar Release →
+  `.github/workflows/release.yml`: o usuário abre **Actions → Publicar Release →
   Run workflow**, informa a versão e ele monta o `.wgt` e cria o Release sozinho
   (usa o token próprio do GitHub, sem segredos).
 
 ## Não fazer
 - Não indicar sites de ROMs/BIOS. Não renomear zips de arcade.
-- Não gastar tokens à toa: ele pediu economia — mudanças focadas, testes curtos.
+- Não gastar tokens à toa: o usuário pediu economia — mudanças focadas, testes curtos.
