@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=1920, initial-scale=1">
+   <title>Tizen Retro Loader</title>
+   <link rel="stylesheet" href="style.css">
+   <script>
+      /* Installed first so that failures in later scripts (e.g. an old TV
+         browser choking on a core's syntax) are visible on screen. */
+      (function () {
+         function show(msg) {
+            var el = document.getElementById("errors");
+            if (!el) { window.__raEarlyErrors = (window.__raEarlyErrors || []).concat(msg); return; }
+            el.style.display = "block";
+            el.textContent += msg + "\n";
+         }
+         window.raShowError = show;
+         window.addEventListener("error", function (e) {
+            show("Error: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""));
+         });
+         window.addEventListener("unhandledrejection", function (e) {
+            show("Error: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason));
+         });
+      })();
+   </script>
+</head>
+<body>
+   <div id="launcher">
+      <header>
+         <img src="media/canvas.png" alt="" class="logo">
+         <div>
+            <h1>Tizen Retro Loader</h1>
+            <div id="subtitle" class="muted">Samsung Tizen TV</div>
+         </div>
+         <div id="phone-panel">
+            <div>
+               <div class="phone-title">📱 Send a game from your phone</div>
+               <div class="muted">Scan the QR code with your phone and pick a ROM.<br>Both must be on the same Wi-Fi network.</div>
+               <div class="muted path" id="phone-url"></div>
+            </div>
+            <div id="qr"></div>
+         </div>
+      </header>
+
+      <!-- [plus] console "channels" (built by library.js) -->
+      <section id="screen-home" class="screen">
+         <div id="channel-grid" class="channels"></div>
+         <div class="row home-bar">
+            <button class="btn small" id="btn-allcores">Todos os emuladores</button>
+            <button class="btn small" id="btn-help">Teclas</button>
+            <button class="btn small" id="btn-fps">FPS counter: OFF</button>
+            <button class="btn small" id="btn-reset">Reset settings</button>
+            <div id="clock" class="clock"></div>
+         </div>
+      </section>
+
+      <!-- classic list of every core (the original launcher) -->
+      <section id="screen-cores" class="screen">
+         <h2>Todos os emuladores</h2>
+         <div id="core-grid" class="grid"></div>
+         <p class="muted">BIOS: pasta <code>bios</code> na raiz do pendrive (neogeo.zip, scph1001.bin…). Menu no controle: L3 + R3.</p>
+      </section>
+
+      <!-- [plus] game library: cover flow -->
+      <section id="screen-library" class="screen">
+         <div class="lib-head">
+            <h2 id="lib-title"></h2>
+            <div id="lib-count" class="muted"></div>
+         </div>
+         <div id="coverflow" class="coverflow" tabindex="-1"><div id="cf-track" class="cf-track"></div></div>
+         <div id="lib-info" class="lib-info"></div>
+         <div class="row lib-bar">
+            <button class="btn small" id="lib-play">▶ Jogar</button>
+            <button class="btn small" id="lib-search">🔍 Buscar</button>
+            <button class="btn small" id="lib-update">⟳ Atualizar capas</button>
+            <button class="btn small" id="lib-fix">✎ Identificar</button>
+            <button class="btn small" id="lib-core">Emulador</button>
+            <button class="btn small" id="lib-folder">📁 Pasta</button>
+         </div>
+         <div class="muted hint">◀ ▶ navegar · L1/R1 ou CH −/+ pular 10 · Quadrado/Amarelo buscar · Triângulo/Azul atualizar capas</div>
+      </section>
+
+      <!-- [plus] generic picker: folders, search results, emulators -->
+      <section id="screen-pick" class="screen">
+         <h2 id="pick-title"></h2>
+         <div id="pick-sub" class="muted path"></div>
+         <input type="text" id="pick-input" class="focusable" spellcheck="false" autocomplete="off">
+         <div class="list scroll" id="pick-list"></div>
+      </section>
+
+      <section id="screen-source" class="screen">
+         <h2 id="source-title"></h2>
+         <div class="list" id="source-list"></div>
+      </section>
+
+      <section id="screen-browser" class="screen">
+         <h2 id="browser-title"></h2>
+         <div class="muted path" id="browser-path"></div>
+         <div class="list scroll" id="browser-list"></div>
+      </section>
+
+      <section id="screen-url" class="screen">
+         <h2>Network folder</h2>
+         <p class="muted">Run <code>tools/rom-server.py</code> on the computer or phone that has your ROMs and enter the address it prints. Example: <code>http://192.168.1.20:8000/</code></p>
+         <input type="text" id="url-input" class="focusable" spellcheck="false" autocomplete="off">
+         <div class="row">
+            <button class="btn" id="btn-url-ok">Connect</button>
+         </div>
+      </section>
+
+      <section id="screen-help" class="screen">
+         <h2>Remote keys (in game)</h2>
+         <table class="keys">
+            <tr><td>Arrow keys</td><td>D-Pad</td></tr>
+            <tr><td>OK</td><td>A (confirm in menus)</td></tr>
+            <tr><td>Back</td><td>B (back in menus)</td></tr>
+            <tr><td>Red / 0 · gamepad L3 + R3</td><td>RetroArch menu</td></tr>
+            <tr><td>Green</td><td>Start</td></tr>
+            <tr><td>Yellow</td><td>Select</td></tr>
+            <tr><td>Blue</td><td>X</td></tr>
+            <tr><td>2</td><td>Y</td></tr>
+            <tr><td>1 / 3</td><td>L / R</td></tr>
+            <tr><td>CH + / CH −</td><td>Save / load state</td></tr>
+            <tr><td>Play/Pause</td><td>Pause</td></tr>
+         </table>
+         <p class="muted">USB/Bluetooth gamepads are detected automatically. To leave, choose <b>Quit RetroArch</b> in the menu.</p>
+      </section>
+   </div>
+
+   <canvas id="canvas" tabindex="0"></canvas>
+
+   <div id="loading">
+      <div class="spinner"></div>
+      <div id="loading-text">Loading…</div>
+      <div class="bar"><div id="loading-bar"></div></div>
+   </div>
+
+   <pre id="errors"></pre>
+
+   <script src="browserfs.min.js"></script>
+   <script src="cores.js"></script>
+   <script src="qrcode.js"></script>
+   <script src="library.js"></script>
+   <script src="app.js"></script>
+</body>
+</html>

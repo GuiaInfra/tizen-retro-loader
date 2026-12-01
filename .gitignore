@@ -1,0 +1,8 @@
+wgt/
+site/
+*.wgt
+*.p12
+
+# test fixtures downloaded by tests/fetch-fixtures.sh
+tests/fixtures/*.dat
+node_modules/

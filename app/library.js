@@ -1,0 +1,1150 @@
+/*
+ * Tizen Retro Loader (RetroArch Plus) — game library for Samsung Tizen TVs.
+ *
+ *  - Console "channels" on the home screen (CRT-style tiles, console icons
+ *    from libretro/retroarch-assets).
+ *  - Cover-flow library per console, reading the ROM folder on the USB drive.
+ *  - "Update covers": identifies each ROM (arcade short name, CRC32 against
+ *    the libretro-database DATs, exact or fuzzy file-name match) and downloads
+ *    its box art from libretro-thumbnails, caching it on the USB drive.
+ *  - Manual identification with search, suggested name, optional rename.
+ *
+ * Inspired by USB Loader GX (cover flow + automatic cover download).
+ * Covers, icons and databases are fetched at runtime and never bundled.
+ *
+ * Loaded before app.js; app.js exposes window.RAPlus and calls RAPlusUI.init().
+ */
+(function () {
+   "use strict";
+
+   var RAW = "https://raw.githubusercontent.com/";
+   var DB_BASE = RAW + "libretro/libretro-database/master/metadat/";
+   var THUMB_BASE = RAW + "libretro-thumbnails/";
+   var ICON_BASE = RAW + "libretro/retroarch-assets/master/xmb/systematic/png/";
+   var DATA_DIR = "retroarchplus";
+   var CRC_MAX_BYTES = 32 * 1024 * 1024;
+   var DISC_EXT = ["cue", "chd", "pbp", "m3u", "iso", "img", "ccd", "toc", "mdf", "gdi"];
+
+   /* sys: libretro system name (DAT file, thumbnails repo, icon)
+      bySubExt: other system for some extensions (e.g. .gbc)
+      dat: folder of the DAT in libretro-database/metadat */
+   var CONSOLES = [
+      { id: "nes", name: "Nintendo", short: "NES", sys: "Nintendo - Nintendo Entertainment System", dat: "no-intro",
+         cores: ["fceumm", "nestopia"], ext: ["nes", "fds", "unf", "unif"], folders: ["nes", "famicom", "nintendo", "nintendo nes"] },
+      { id: "snes", name: "Super Nintendo", short: "SNES", sys: "Nintendo - Super Nintendo Entertainment System", dat: "no-intro",
+         cores: ["snes9x2005", "snes9x2010", "snes9x"], ext: ["smc", "sfc", "swc", "fig", "bs"], folders: ["snes", "super nintendo", "supernintendo", "sfc", "super famicom"] },
+      { id: "n64", name: "Nintendo 64", short: "N64", sys: "Nintendo - Nintendo 64", dat: "no-intro",
+         cores: ["mupen64plus_next"], ext: ["n64", "v64", "z64"], folders: ["n64", "nintendo 64", "nintendo64"] },
+      { id: "gb", name: "Game Boy / Color", short: "GB", sys: "Nintendo - Game Boy", dat: "no-intro",
+         bySubExt: { gbc: "Nintendo - Game Boy Color" },
+         cores: ["gambatte", "mgba"], ext: ["gb", "gbc", "dmg"], folders: ["gb", "gbc", "game boy", "gameboy", "game boy color"] },
+      { id: "gba", name: "Game Boy Advance", short: "GBA", sys: "Nintendo - Game Boy Advance", dat: "no-intro",
+         cores: ["mgba", "vba_next"], ext: ["gba"], folders: ["gba", "game boy advance", "gameboy advance"] },
+      { id: "vb", name: "Virtual Boy", short: "VB", sys: "Nintendo - Virtual Boy", dat: "no-intro",
+         cores: ["mednafen_vb"], ext: ["vb", "vboy"], folders: ["vb", "virtual boy", "virtualboy"] },
+      { id: "sms", name: "Master System", short: "SMS", sys: "Sega - Master System - Mark III", dat: "no-intro",
+         bySubExt: { sg: "Sega - SG-1000" },
+         cores: ["gearsystem", "genesis_plus_gx"], ext: ["sms", "sg"], folders: ["sms", "master system", "mastersystem", "sega master system"] },
+      { id: "gg", name: "Game Gear", short: "GG", sys: "Sega - Game Gear", dat: "no-intro",
+         cores: ["gearsystem", "genesis_plus_gx"], ext: ["gg"], folders: ["gg", "game gear", "gamegear"] },
+      { id: "md", name: "Mega Drive", short: "MD", sys: "Sega - Mega Drive - Genesis", dat: "no-intro",
+         cores: ["genesis_plus_gx", "picodrive"], ext: ["md", "gen", "smd", "bin", "68k"], folders: ["md", "megadrive", "mega drive", "genesis", "sega genesis"] },
+      { id: "32x", name: "Sega 32X", short: "32X", sys: "Sega - 32X", dat: "no-intro",
+         cores: ["picodrive"], ext: ["32x"], folders: ["32x", "sega 32x"] },
+      { id: "segacd", name: "Sega CD", short: "SCD", sys: "Sega - Mega-CD - Sega CD", dat: "redump",
+         cores: ["genesis_plus_gx", "picodrive"], ext: ["cue", "chd", "m3u", "iso"], disc: true, folders: ["segacd", "sega cd", "megacd", "mega cd"] },
+      { id: "psx", name: "PlayStation", short: "PS1", sys: "Sony - PlayStation", dat: "redump",
+         cores: ["pcsx_rearmed"], ext: ["cue", "chd", "pbp", "m3u", "iso", "img"], disc: true, folders: ["psx", "ps1", "playstation", "playstation 1"] },
+      { id: "pce", name: "PC Engine", short: "PCE", sys: "NEC - PC Engine - TurboGrafx 16", dat: "no-intro",
+         cores: ["mednafen_pce_fast"], ext: ["pce"], folders: ["pce", "pc engine", "pcengine", "turbografx", "tg16"] },
+      { id: "arcade", name: "Arcade", short: "ARC", sys: "FBNeo - Arcade Games", dat: "fbneo-split", arcade: true,
+         cores: ["fbneo", "mame2003_plus", "fbalpha2012_cps1", "fbalpha2012_cps2", "fbalpha2012_neogeo"],
+         ext: ["zip", "7z"], folders: ["arcade", "fbneo", "mame", "mame2003", "fba", "cps1", "cps2"] },
+      { id: "neogeo", name: "Neo Geo", short: "NEO", sys: "FBNeo - Arcade Games", icon: "SNK - Neo Geo", dat: "fbneo-split", arcade: true,
+         cores: ["fbalpha2012_neogeo", "fbneo"], ext: ["zip"], folders: ["neogeo", "neo geo", "neo-geo"] },
+      { id: "a2600", name: "Atari 2600", short: "2600", sys: "Atari - 2600", dat: "no-intro",
+         cores: ["stella2014"], ext: ["a26", "bin"], folders: ["atari 2600", "atari2600", "2600", "atari"] },
+      { id: "lynx", name: "Atari Lynx", short: "LYNX", sys: "Atari - Lynx", dat: "no-intro",
+         cores: ["handy"], ext: ["lnx", "o"], folders: ["lynx", "atari lynx"] },
+      { id: "ngp", name: "Neo Geo Pocket", short: "NGP", sys: "SNK - Neo Geo Pocket", dat: "no-intro",
+         bySubExt: { ngc: "SNK - Neo Geo Pocket Color", ngpc: "SNK - Neo Geo Pocket Color", npc: "SNK - Neo Geo Pocket Color" },
+         cores: ["mednafen_ngp"], ext: ["ngp", "ngc", "ngpc", "npc"], folders: ["ngp", "ngpc", "neo geo pocket"] },
+      { id: "ws", name: "WonderSwan", short: "WS", sys: "Bandai - WonderSwan", dat: "no-intro",
+         bySubExt: { wsc: "Bandai - WonderSwan Color" },
+         cores: ["mednafen_wswan"], ext: ["ws", "wsc", "pc2"], folders: ["ws", "wsc", "wonderswan"] },
+      { id: "doom", name: "Doom", short: "DOOM", sys: null, icon: "DOOM",
+         cores: ["prboom"], ext: ["wad", "iwad", "pwad"], folders: ["doom", "wad", "wads"] }
+   ];
+
+   var R = null;                 /* window.RAPlus, set in init() */
+   var $ = function (id) { return document.getElementById(id); };
+   var hasTizen = typeof tizen !== "undefined";
+
+   /* ------------------------------------------------------------------ */
+   /* Small helpers                                                        */
+   /* ------------------------------------------------------------------ */
+
+   function lower(s) { return String(s).toLowerCase(); }
+   function extOf(name) { var i = name.lastIndexOf("."); return i < 0 ? "" : lower(name.slice(i + 1)); }
+   function baseOf(name) { var i = name.lastIndexOf("."); return i < 0 ? name : name.slice(0, i); }
+   function coreById(id) { return R.cores.filter(function (c) { return c.id === id; })[0]; }
+   function repoOf(sys) { return sys.replace(/ /g, "_"); }
+   function thumbName(title) { return title.replace(/[&*\/:`<>?\\|"]/g, "_"); }
+   function safeFile(s) { return s.replace(/[\\\/:*?"<>|]/g, "_").trim(); }
+
+   var memStore = {};
+   function store(key, val) {
+      if (val === undefined) {
+         try {
+            var v = localStorage.getItem("rap_" + key);
+            if (v !== null) return JSON.parse(v);
+         } catch (e) { /* no localStorage */ }
+         return key in memStore ? JSON.parse(memStore[key]) : null;
+      }
+      memStore[key] = JSON.stringify(val);
+      try { localStorage.setItem("rap_" + key, memStore[key]); } catch (e) { /* memory only */ }
+      return val;
+   }
+
+   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+   /* tiny UI sounds (WebAudio, generated - no assets) */
+   var audioCtx = null;
+   function blip(freq, dur) {
+      if (store("sound") === false) return;
+      try {
+         audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+         var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+         o.type = "sine";
+         o.frequency.value = freq;
+         g.gain.setValueAtTime(0.06, audioCtx.currentTime);
+         g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + (dur || 0.06));
+         o.connect(g); g.connect(audioCtx.destination);
+         o.start(); o.stop(audioCtx.currentTime + (dur || 0.06));
+      } catch (e) { /* no audio */ }
+   }
+   function tick() { blip(1320, 0.03); }
+   function chime() { blip(880, 0.12); setTimeout(function () { blip(1320, 0.12); }, 70); }
+
+   /* ------------------------------------------------------------------ */
+   /* CRC32 and zip directory                                              */
+   /* ------------------------------------------------------------------ */
+
+   var CRC_TABLE = (function () {
+      var t = new Uint32Array(256);
+      for (var n = 0; n < 256; n++) {
+         var c = n;
+         for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+         t[n] = c >>> 0;
+      }
+      return t;
+   })();
+
+   function crc32(u8) {
+      var c = 0xFFFFFFFF;
+      for (var i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+      return hex8((c ^ 0xFFFFFFFF) >>> 0);
+   }
+   function hex8(n) { return ("00000000" + n.toString(16).toUpperCase()).slice(-8); }
+
+   /* Largest file inside a zip, from the central directory (no inflating):
+      { name, crc } or null. */
+   function zipMain(u8) {
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      var end = -1;
+      for (var i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+         if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+      }
+      if (end < 0) return null;
+      var count = dv.getUint16(end + 10, true);
+      var p = dv.getUint32(end + 16, true);
+      var best = null;
+      for (var n = 0; n < count && p + 46 <= u8.length; n++) {
+         if (dv.getUint32(p, true) !== 0x02014b50) break;
+         var crc = dv.getUint32(p + 16, true);
+         var size = dv.getUint32(p + 24, true);
+         var nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+         var name = "";
+         for (var j = 0; j < nl; j++) name += String.fromCharCode(u8[p + 46 + j]);
+         if (name.slice(-1) !== "/" && (!best || size > best.size)) best = { name: name, crc: hex8(crc), size: size };
+         p += 46 + nl + xl + cl;
+      }
+      return best;
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* USB storage (Tizen filesystem API)                                   */
+   /* ------------------------------------------------------------------ */
+
+   var usbRootCache = null;
+
+   function usbRoot() {
+      if (usbRootCache) return Promise.resolve(usbRootCache);
+      return new Promise(function (resolve) {
+         if (!hasTizen || !tizen.filesystem) { resolve(null); return; }
+         tizen.filesystem.listStorages(function (st) {
+            var usb = st.filter(function (s) { return s.type === "EXTERNAL" && s.state === "MOUNTED"; });
+            usbRootCache = usb.length ? usb[0].label : null;
+            resolve(usbRootCache);
+         }, function () { resolve(null); });
+      });
+   }
+
+   function resolveDir(path, mode) {
+      return new Promise(function (resolve, reject) {
+         tizen.filesystem.resolve(path, resolve, reject, mode || "r");
+      });
+   }
+
+   function ensureDir(path) {
+      return new Promise(function (resolve) {
+         /* Tizen 5+: createDirectory(path, makeParents, ok, err) */
+         if (tizen.filesystem.createDirectory) {
+            try {
+               tizen.filesystem.createDirectory(path, true, function () { resolve(true); }, function () { resolve(false); });
+               return;
+            } catch (e) { /* fall through */ }
+         }
+         /* legacy: create level by level */
+         var parts = path.split("/");
+         var i = 1;
+         (function step() {
+            if (i >= parts.length) { resolve(true); return; }
+            var parent = parts.slice(0, i).join("/");
+            var name = parts[i];
+            resolveDir(parent, "rw").then(function (dir) {
+               try { dir.createDirectory(name); } catch (e) { /* exists */ }
+               i++; step();
+            }, function () { resolve(false); });
+         })();
+      });
+   }
+
+   function writeUsb(path, data) {
+      var dirPath = path.slice(0, path.lastIndexOf("/"));
+      var name = path.slice(path.lastIndexOf("/") + 1);
+      var isText = typeof data === "string";
+      return ensureDir(dirPath).then(function () {
+         return new Promise(function (resolve, reject) {
+            try {
+               if (tizen.filesystem.openFile) {
+                  var h = tizen.filesystem.openFile(path, "w");
+                  if (isText) h.writeString(data); else h.writeData(data);
+                  h.close();
+                  resolve(true);
+                  return;
+               }
+            } catch (e) { R.log("openFile(w) failed, legacy write", e); }
+            resolveDir(dirPath, "rw").then(function (dir) {
+               var f;
+               try { f = dir.createFile(name); } catch (e) {
+                  try { f = dir.resolve(name); } catch (e2) { reject(e2); return; }
+               }
+               f.openStream("w", function (s) {
+                  try {
+                     if (isText) s.write(data); else s.writeBytes(Array.prototype.slice.call(data));
+                     s.close();
+                     resolve(true);
+                  } catch (e) { reject(e); }
+               }, reject, "UTF-8");
+            }, reject);
+         });
+      });
+   }
+
+   function readUsbText(path) {
+      return new Promise(function (resolve) {
+         try {
+            if (tizen.filesystem.openFile) {
+               var h = tizen.filesystem.openFile(path, "r");
+               var t = h.readString();
+               h.close();
+               resolve(t);
+               return;
+            }
+         } catch (e) { /* missing or legacy */ }
+         tizen.filesystem.resolve(path, function (f) {
+            f.readAsText(function (t) { resolve(t); }, function () { resolve(null); }, "UTF-8");
+         }, function () { resolve(null); }, "r");
+      });
+   }
+
+   function readUsbData(path) {
+      return new Promise(function (resolve) {
+         try {
+            if (tizen.filesystem.openFile) {
+               var h = tizen.filesystem.openFile(path, "r");
+               var d = h.readData();
+               h.close();
+               resolve(d);
+               return;
+            }
+         } catch (e) { /* missing or legacy */ }
+         tizen.filesystem.resolve(path, function (f) {
+            R.readUsbBytes(f).then(resolve, function () { resolve(null); });
+         }, function () { resolve(null); }, "r");
+      });
+   }
+
+   function moveUsb(from, to) {
+      return new Promise(function (resolve, reject) {
+         try {
+            if (tizen.filesystem.moveFile) {
+               tizen.filesystem.moveFile(from, to, false, function () { resolve(true); }, reject);
+               return;
+            }
+         } catch (e) { /* legacy below */ }
+         var dirPath = from.slice(0, from.lastIndexOf("/"));
+         resolveDir(dirPath, "rw").then(function (dir) {
+            dir.moveTo(from, to, false, function () { resolve(true); }, reject);
+         }, reject);
+      });
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Game databases (libretro-database DATs)                              */
+   /* ------------------------------------------------------------------ */
+
+   var dbMem = {};   /* sys -> index */
+
+   function datUrl(c, sys) {
+      return DB_BASE + c.dat + "/" + encodeURIComponent(sys) + ".dat";
+   }
+
+   /* index: { names: [title], crc: {CRC: i}, short: {shortname: i} } */
+   function parseDat(text, arcade) {
+      var idx = { v: 2, names: [], crc: {}, short: {} };
+      var blocks = text.split(/\ngame \(/);
+      for (var b = 1; b < blocks.length; b++) {
+         var blk = blocks[b];
+         var m = /name "([^"]+)"/.exec(blk);
+         if (!m) continue;
+         var title = m[1];
+         var i = idx.names.length;
+         idx.names.push(title);
+         var re = /rom \( name (?:"([^"]+)"|(\S+)) size \d+ crc ([0-9A-Fa-f]{8})/g;
+         var r, first = true;
+         while ((r = re.exec(blk))) {
+            var rn = r[1] || r[2];
+            if (arcade) {
+               if (first) idx.short[lower(baseOf(rn))] = i;
+            } else if (!(r[3].toUpperCase() in idx.crc)) {
+               idx.crc[r[3].toUpperCase()] = i;
+            }
+            first = false;
+         }
+      }
+      return idx;
+   }
+
+   function loadDb(c, sys) {
+      if (!sys) return Promise.resolve(null);
+      if (dbMem[sys]) return Promise.resolve(dbMem[sys]);
+      var cacheName = safeFile(sys) + ".json";
+      return usbRoot().then(function (root) {
+         var cachePath = root ? root + "/" + DATA_DIR + "/db/" + cacheName : null;
+         return (cachePath ? readUsbText(cachePath) : Promise.resolve(null)).then(function (t) {
+            if (t) {
+               try { var j = JSON.parse(t); if (j.v === 2) return j; } catch (e) { /* re-download */ }
+            }
+            R.loading("Baixando banco de dados: " + sys + "…", null);
+            return R.downloadText(datUrl(c, sys)).then(function (txt) {
+               var idx = parseDat(txt, c.arcade);
+               if (cachePath) writeUsb(cachePath, JSON.stringify(idx)).catch(function () { /* read-only drive */ });
+               return idx;
+            });
+         });
+      }).then(function (idx) {
+         prepareFuzzy(idx);
+         dbMem[sys] = idx;
+         return idx;
+      });
+   }
+
+   /* ---- name matching ---- */
+
+   function norm(s) {
+      return lower(s)
+         .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+         .replace(/&/g, " and ")
+         .replace(/^the\s+|,\s*the\b/g, " ")
+         .replace(/['’]/g, "")
+         .replace(/[^a-z0-9]+/g, " ")
+         .trim();
+   }
+
+   function bigrams(s) {
+      var c = s.replace(/ /g, "");
+      var out = {};
+      for (var i = 0; i < c.length - 1; i++) out[c.substr(i, 2)] = (out[c.substr(i, 2)] || 0) + 1;
+      out.__n = Math.max(1, c.length - 1);
+      return out;
+   }
+
+   function dice(a, b) {
+      var hit = 0;
+      for (var k in a) if (k !== "__n" && b[k]) hit += Math.min(a[k], b[k]);
+      return 2 * hit / (a.__n + b.__n);
+   }
+
+   function prepareFuzzy(idx) {
+      if (idx._norm) return;
+      idx._norm = idx.names.map(norm);
+      idx._byNorm = {};
+      idx._byWord = {};
+      idx._byPre = {};
+      idx._norm.forEach(function (n, i) {
+         (idx._byNorm[n] = idx._byNorm[n] || []).push(i);
+         n.split(" ").forEach(function (w) {
+            if (w.length < 3) return;
+            (idx._byWord[w] = idx._byWord[w] || []).push(i);
+            if (w.length >= 4) (idx._byPre[w.slice(0, 4)] = idx._byPre[w.slice(0, 4)] || []).push(i);
+         });
+      });
+   }
+
+   /* prefer the region/tags written in the file name, then USA/Europe/Brazil */
+   function regionScore(title, fileName) {
+      var s = 0;
+      var tags = (fileName.match(/\(([^)]+)\)/g) || []).map(lower);
+      tags.forEach(function (t) { if (lower(title).indexOf(t) >= 0) s += 3; });
+      var t = lower(title);
+      if (t.indexOf("brazil") >= 0) s += 1.5;
+      if (t.indexOf("usa") >= 0) s += 1.2;
+      if (t.indexOf("europe") >= 0 || t.indexOf("world") >= 0) s += 1;
+      if (/\((beta|proto|demo|sample|pirate|unl|hack)/i.test(title)) s -= 4;
+      return s;
+   }
+
+   function pickBest(idx, list, fileName) {
+      var best = null, bestS = -Infinity;
+      list.forEach(function (i) {
+         var s = regionScore(idx.names[i], fileName);
+         if (s > bestS) { bestS = s; best = i; }
+      });
+      return best;
+   }
+
+   /* top N fuzzy candidates: [{ i, score }] */
+   function fuzzy(idx, query, n) {
+      var q = norm(query);
+      if (!q) return [];
+      var qb = bigrams(q);
+      var cand = {};
+      q.split(" ").forEach(function (w) {
+         if (w.length < 3) return;
+         (idx._byWord[w] || []).forEach(function (i) { cand[i] = 1; });
+         /* also words starting the same way (typos, abbreviations) */
+         if (w.length >= 4) (idx._byPre[w.slice(0, 4)] || []).forEach(function (i) { cand[i] = 1; });
+      });
+      var keys = Object.keys(cand);
+      if (!keys.length) keys = idx.names.map(function (_, i) { return i; });
+      var seenNorm = {};
+      return keys.map(function (k) {
+         var i = +k;
+         return { i: i, score: dice(qb, bigrams(idx._norm[i])) };
+      }).sort(function (a, b) { return b.score - a.score; })
+        .filter(function (r) {
+           var nn = idx._norm[r.i];
+           if (seenNorm[nn]) return false;
+           seenNorm[nn] = true;
+           return true;
+        })
+        .slice(0, n || 10)
+        .map(function (r) {
+           /* replace by the best region variant of the same game */
+           var same = idx._byNorm[idx._norm[r.i]] || [r.i];
+           return { i: pickBest(idx, same, query), score: r.score };
+        });
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Library state (per console)                                          */
+   /* ------------------------------------------------------------------ */
+
+   function cfg(c, val) {
+      var cur = store("cfg_" + c.id) || {};
+      if (val === undefined) return cur;
+      for (var k in val) cur[k] = val[k];
+      store("cfg_" + c.id, cur);
+      return cur;
+   }
+
+   /* meta: { files: { fileName: { t: title, st: "ok"|"suggest"|"unknown", sg: suggestion, cv: coverFile } } } */
+   var metaMem = {};
+
+   function metaPath(root, c) { return root + "/" + DATA_DIR + "/library/" + c.id + ".json"; }
+
+   function loadMeta(c) {
+      if (metaMem[c.id]) return Promise.resolve(metaMem[c.id]);
+      return usbRoot().then(function (root) {
+         if (!root) return null;
+         return readUsbText(metaPath(root, c));
+      }).then(function (t) {
+         var m = null;
+         try { m = t ? JSON.parse(t) : null; } catch (e) { m = null; }
+         m = m || store("meta_" + c.id) || { files: {} };
+         metaMem[c.id] = m;
+         return m;
+      });
+   }
+
+   function saveMeta(c) {
+      var m = metaMem[c.id];
+      if (!m) return Promise.resolve();
+      store("meta_" + c.id, m);
+      return usbRoot().then(function (root) {
+         if (root) return writeUsb(metaPath(root, c), JSON.stringify(m)).catch(function (e) { R.log("meta not saved on USB", e); });
+      });
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Scanning the ROM folder                                              */
+   /* ------------------------------------------------------------------ */
+
+   function scanFolder(c, folder) {
+      var files = [];
+      return R.listUsb(folder).then(function (list) {
+         var subs = [];
+         list.forEach(function (f) {
+            if (f.name.charAt(0) === ".") return;
+            if (f.isDirectory) {
+               if (["bios", "system", DATA_DIR].indexOf(lower(f.name)) < 0) subs.push(f);
+               return;
+            }
+            files.push({ file: f, folder: folder });
+         });
+         /* one level of sub-folders (e.g. roms/sms/A-F) */
+         return subs.reduce(function (p, d) {
+            return p.then(function () {
+               var path = folder + "/" + d.name;
+               return R.listUsb(path).then(function (inner) {
+                  inner.forEach(function (f) {
+                     if (!f.isDirectory && f.name.charAt(0) !== ".") files.push({ file: f, folder: path });
+                  });
+               });
+            });
+         }, Promise.resolve());
+      }).then(function () {
+         var ok = files.filter(function (x) {
+            var e = extOf(x.file.name);
+            return c.ext.indexOf(e) >= 0 || (!c.disc && (e === "zip" || e === "7z"));
+         });
+         if (c.disc) {
+            /* hide the tracks / discs referenced by a cue or m3u */
+            var hasList = {};
+            ok.forEach(function (x) { if (/^(cue|m3u)$/.test(extOf(x.file.name))) hasList[x.folder] = true; });
+            ok = ok.filter(function (x) {
+               var e = extOf(x.file.name);
+               if (e === "img" || e === "bin") return !hasList[x.folder];
+               return true;
+            });
+            var m3uBases = ok.filter(function (x) { return extOf(x.file.name) === "m3u"; })
+               .map(function (x) { return norm(baseOf(x.file.name)); });
+            if (m3uBases.length) {
+               ok = ok.filter(function (x) {
+                  if (extOf(x.file.name) !== "cue") return true;
+                  var b = norm(baseOf(x.file.name));
+                  return !m3uBases.some(function (m) { return b.indexOf(m) === 0; });
+               });
+            }
+         }
+         return ok;
+      });
+   }
+
+   /* first time: look for a folder named like the console in / and /roms */
+   function autoFolder(c) {
+      return usbRoot().then(function (root) {
+         if (!root) return null;
+         var tries = [root, root + "/roms", root + "/ROMs", root + "/Roms"];
+         var found = null;
+         return tries.reduce(function (p, dir) {
+            return p.then(function () {
+               if (found) return;
+               return R.listUsb(dir).then(function (list) {
+                  list.forEach(function (f) {
+                     if (!found && f.isDirectory && c.folders.indexOf(lower(f.name)) >= 0) found = dir + "/" + f.name;
+                  });
+               });
+            });
+         }, Promise.resolve()).then(function () { return found; });
+      });
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Identification + covers                                              */
+   /* ------------------------------------------------------------------ */
+
+   function sysFor(c, name, inner) {
+      var e = extOf(inner || name);
+      return (c.bySubExt && c.bySubExt[e]) || c.sys;
+   }
+
+   /* -> { t, st, sg, sys } */
+   function identify(c, item) {
+      var name = item.file.name;
+      var base = baseOf(name);
+      var sys = sysFor(c, name);
+      if (!sys) return Promise.resolve({ t: base, st: "ok", sys: null });
+
+      if (c.arcade) {
+         return loadDb(c, sys).then(function (idx) {
+            var i = idx.short[lower(base)];
+            if (i !== undefined) return { t: idx.names[i], st: "ok", sys: sys };
+            var f = fuzzy(idx, base, 1)[0];
+            return { t: null, st: f && f.score > 0.45 ? "suggest" : "unknown", sg: f ? idx.names[f.i] : null, sys: sys };
+         });
+      }
+
+      var e = extOf(name);
+      var canCrc = DISC_EXT.indexOf(e) < 0 && item.file.fileSize <= CRC_MAX_BYTES;
+      var crcP = canCrc ? R.readUsbBytes(item.file).then(function (u8) {
+         if (e === "zip") {
+            var z = zipMain(u8);
+            return z ? { crc: z.crc, inner: z.name } : null;
+         }
+         if (e === "7z") return null;
+         /* headered SNES dumps (512-byte copier header) */
+         var data = u8;
+         if ((e === "smc" || e === "swc" || e === "fig") && u8.length % 1024 === 512) data = u8.subarray(512);
+         return { crc: crc32(data) };
+      }, function () { return null; }) : Promise.resolve(null);
+
+      return crcP.then(function (cr) {
+         if (cr && cr.inner) sys = sysFor(c, name, cr.inner);
+         return loadDb(c, sys).then(function (idx) {
+            if (cr && cr.crc && idx.crc[cr.crc] !== undefined) return { t: idx.names[idx.crc[cr.crc]], st: "ok", sys: sys };
+            var n = norm(base);
+            var exact = idx._byNorm[n];
+            if (exact && exact.length) return { t: idx.names[pickBest(idx, exact, base)], st: "ok", sys: sys };
+            var f = fuzzy(idx, base, 1)[0];
+            if (f && f.score >= 0.9) return { t: idx.names[f.i], st: "ok", sys: sys };
+            return { t: null, st: f && f.score > 0.45 ? "suggest" : "unknown", sg: f ? idx.names[f.i] : null, sys: sys };
+         });
+      });
+   }
+
+   function coverUrls(sys, title) {
+      var n = encodeURIComponent(thumbName(title));
+      var base = THUMB_BASE + repoOf(sys) + "/master/";
+      return [base + "Named_Boxarts/" + n + ".png", base + "Named_Titles/" + n + ".png", base + "Named_Snaps/" + n + ".png"];
+   }
+
+   function coverPath(root, c, fileName) {
+      return root + "/" + DATA_DIR + "/covers/" + c.id + "/" + safeFile(baseOf(fileName)) + ".png";
+   }
+
+   /* downloads the first available image and saves it on the USB drive */
+   function fetchCover(c, item, sys, title) {
+      var urls = coverUrls(sys, title);
+      var i = 0;
+      function next() {
+         if (i >= urls.length) return Promise.resolve(null);
+         var u = urls[i++];
+         return R.download(u, null).then(function (buf) {
+            return usbRoot().then(function (root) {
+               var u8 = new Uint8Array(buf);
+               if (!root) return { remote: u };
+               var p = coverPath(root, c, item.file.name);
+               return writeUsb(p, u8).then(function () { return { saved: p, bytes: u8 }; }, function () { return { remote: u, bytes: u8 }; });
+            });
+         }, next);
+      }
+      return next();
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Home: console channels                                               */
+   /* ------------------------------------------------------------------ */
+
+   function buildChannels() {
+      var grid = $("channel-grid");
+      grid.innerHTML = "";
+      CONSOLES.forEach(function (c) {
+         var cores = c.cores.filter(coreById);
+         if (!cores.length) return;
+         var t = R.el("button", "tile channel");
+         var icon = ICON_BASE + encodeURIComponent(c.icon || c.sys) + ".png";
+         t.innerHTML =
+            '<div class="crt"><div class="crt-label">' + R.esc(c.short) + '</div>' +
+            '<img class="crt-icon" alt="" src="' + icon + '" onerror="this.style.display=\'none\'">' +
+            '<div class="crt-glass"></div></div>' +
+            '<div class="ch-name">' + R.esc(c.name) + '</div>';
+         t.onclick = function () { chime(); openLibrary(c); };
+         grid.appendChild(t);
+      });
+   }
+
+   function clock() {
+      var d = new Date();
+      var el = $("clock");
+      if (el) el.textContent = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) +
+         "  " + ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1);
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Library screen (cover flow)                                          */
+   /* ------------------------------------------------------------------ */
+
+   var lib = { c: null, folder: null, items: [], sel: 0, focus: "flow", urls: {} };
+
+   function currentCore(c) {
+      var id = cfg(c).core;
+      return coreById(id && c.cores.indexOf(id) >= 0 ? id : c.cores.filter(coreById)[0]);
+   }
+
+   function openLibrary(c) {
+      if (!R.usbAvailable()) { R.fail("Pendrive não disponível (só funciona na TV)"); return; }
+      lib.c = c;
+      $("lib-title").textContent = c.name;
+      var saved = cfg(c).folder;
+      var p = saved ? Promise.resolve(saved) : autoFolder(c);
+      R.loading("Lendo pendrive…", null);
+      p.then(function (folder) {
+         if (!folder) { R.loading(null); pickFolder(c, true); return; }
+         cfg(c, { folder: folder });
+         return loadLibrary(c, folder);
+      }).catch(function (e) { R.fail("Não consegui abrir a biblioteca", e); });
+   }
+
+   function loadLibrary(c, folder) {
+      lib.folder = folder;
+      R.loading("Lendo " + folder + "…", null);
+      return Promise.all([scanFolder(c, folder), loadMeta(c), usbRoot()]).then(function (r) {
+         var files = r[0], meta = r[1];
+         freeUrls();
+         lib.items = files.map(function (x) {
+            var m = meta.files[x.file.name] || {};
+            return { file: x.file, folder: x.folder, meta: m, title: m.t || baseOf(x.file.name) };
+         }).sort(function (a, b) { return a.title.localeCompare(b.title); });
+         var last = cfg(c).last;
+         lib.sel = 0;
+         lib.items.forEach(function (it, i) { if (it.file.name === last) lib.sel = i; });
+         R.loading(null);
+         showLibrary();
+         updateCoreButton();
+         setLibFocus("flow");
+         render();
+      });
+   }
+
+   /* go to the library screen without stacking it twice */
+   function showLibrary() {
+      var cur = R.currentScreen();
+      if (cur === "screen-library") return;
+      if (cur === "screen-pick") {
+         if (R.backTo("screen-library")) return;
+         R.goBack(); /* first visit: drop the folder picker from the history */
+      }
+      R.showScreen("screen-library", true);
+   }
+
+   function freeUrls() {
+      for (var k in lib.urls) { if (lib.urls[k] && lib.urls[k].indexOf("blob:") === 0) URL.revokeObjectURL(lib.urls[k]); }
+      lib.urls = {};
+   }
+
+   function updateCoreButton() {
+      var core = currentCore(lib.c);
+      $("lib-core").textContent = "🎮 " + (core ? core.emu.split(" ·")[0] : "?");
+   }
+
+   /* cover image URL for an item: cached file on USB (blob), else remote */
+   function coverFor(it) {
+      var key = it.file.name;
+      if (key in lib.urls) return lib.urls[key];
+      lib.urls[key] = null;
+      if (it.meta.cv) {
+         readUsbData(it.meta.cv).then(function (d) {
+            if (!d) return;
+            lib.urls[key] = URL.createObjectURL(new Blob([d], { type: "image/png" }));
+            render();
+         });
+      } else if (it.meta.t && it.meta.sys) {
+         lib.urls[key] = coverUrls(it.meta.sys, it.meta.t)[0];
+      }
+      return lib.urls[key];
+   }
+
+   var VISIBLE = 7;
+
+   function render() {
+      var track = $("cf-track");
+      var n = lib.items.length;
+      $("lib-count").textContent = n ? (lib.sel + 1) + " / " + n + "  ·  " + lib.folder : "";
+      if (!n) {
+         track.innerHTML = '<div class="cf-empty">Nenhum jogo nesta pasta.<br>Use 📁 Pasta para escolher outra.</div>';
+         $("lib-info").innerHTML = "";
+         return;
+      }
+      var html = "";
+      for (var d = -VISIBLE; d <= VISIBLE; d++) {
+         var i = lib.sel + d;
+         if (i < 0 || i >= n) continue;
+         var it = lib.items[i];
+         var url = coverFor(it);
+         var ad = Math.abs(d);
+         var x = d === 0 ? 0 : (d < 0 ? -1 : 1) * (230 + (ad - 1) * 120);
+         var rot = d === 0 ? 0 : (d < 0 ? 62 : -62);
+         var z = d === 0 ? 180 : -ad * 30;
+         var st = it.meta.st;
+         html += '<div class="cf-item' + (d === 0 ? " center" : "") + '" style="z-index:' + (100 - ad) +
+            ';transform:translateX(' + x + 'px) translateZ(' + z + 'px) rotateY(' + rot + 'deg);opacity:' + (ad > 5 ? 0.35 : 1) + '">' +
+            (url ? '<img src="' + R.esc(url) + '" alt="" onerror="this.parentNode.classList.add(\'noimg\');this.remove()">' : "") +
+            '<div class="cf-ph"><span>' + R.esc(it.title) + '</span></div>' +
+            (st === "unknown" || st === "suggest" ? '<div class="cf-badge">?</div>' : "") +
+            "</div>";
+      }
+      track.innerHTML = html;
+      var cur = lib.items[lib.sel];
+      var core = currentCore(lib.c);
+      var info = '<div class="li-title">' + R.esc(cur.title) + "</div>" +
+         '<div class="muted">' + R.esc(cur.file.name) + " · " + R.fmtSize(cur.file.fileSize) + "</div>";
+      if (cur.meta.st === "suggest") info += '<div class="warn">Não identificado · sugestão: ' + R.esc(cur.meta.sg) + " (✎ Identificar)</div>";
+      else if (cur.meta.st === "unknown") info += '<div class="warn">Não identificado (✎ Identificar)</div>';
+      else if (!cur.meta.st) info += '<div class="muted">Sem capa ainda · ⟳ Atualizar capas</div>';
+      $("lib-info").innerHTML = info;
+   }
+
+   function move(delta) {
+      var n = lib.items.length;
+      if (!n) return;
+      var s = Math.max(0, Math.min(n - 1, lib.sel + delta));
+      if (s === lib.sel) return;
+      lib.sel = s;
+      tick();
+      render();
+   }
+
+   function setLibFocus(where) {
+      lib.focus = where;
+      $("coverflow").classList.toggle("active", where === "flow");
+      if (where === "flow") R.setFocus(null);
+   }
+
+   function play() {
+      var it = lib.items[lib.sel];
+      if (!it) return;
+      var core = currentCore(lib.c);
+      if (!core) { R.fail("Nenhum emulador para " + lib.c.name); return; }
+      cfg(lib.c, { last: it.file.name });
+      chime();
+      R.playUsbFile(core, it.file, it.folder);
+   }
+
+   /* ---- Update covers (whole folder) ---- */
+
+   var updating = false;
+
+   function updateCovers(onlyMissing) {
+      if (updating) return;
+      var c = lib.c;
+      var todo = lib.items.filter(function (it) { return !onlyMissing || !it.meta.cv; });
+      if (!todo.length) { R.loading("Todas as capas já foram baixadas.", 1); setTimeout(function () { R.loading(null); }, 1200); return; }
+      updating = true;
+      var meta = metaMem[c.id];
+      var stats = { ok: 0, cover: 0, unk: 0 };
+      var i = 0;
+      function step() {
+         if (i >= todo.length) return Promise.resolve();
+         var it = todo[i++];
+         R.loading("Identificando " + i + " / " + todo.length + ": " + it.file.name, i / todo.length);
+         return identify(c, it).then(function (r) {
+            var m = meta.files[it.file.name] || {};
+            if (m.manual) r = { t: m.t, st: "ok", sys: m.sys || r.sys };
+            m.st = r.st; m.sys = r.sys; m.sg = r.sg || null;
+            if (r.t) { m.t = r.t; it.title = r.t; stats.ok++; } else stats.unk++;
+            meta.files[it.file.name] = m;
+            it.meta = m;
+            if (!r.t || !r.sys) return;
+            return fetchCover(c, it, r.sys, r.t).then(function (res) {
+               if (res && res.saved) { m.cv = res.saved; stats.cover++; delete lib.urls[it.file.name]; }
+               else if (res) stats.cover++;
+            });
+         }).catch(function (e) { R.log("identify failed", it.file.name, e); stats.unk++; })
+           .then(function () { return sleep(5); }).then(step);
+      }
+      step().then(function () {
+         return saveMeta(c);
+      }).then(function () {
+         updating = false;
+         lib.items.sort(function (a, b) { return a.title.localeCompare(b.title); });
+         R.loading("Pronto: " + stats.ok + " identificados, " + stats.cover + " capas, " + stats.unk + " sem identificação.", 1);
+         setTimeout(function () { R.loading(null); render(); }, 2500);
+      }, function (e) { updating = false; R.fail("Falha ao atualizar capas", e); });
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Picker screen (folders, search, identify, emulator)                  */
+   /* ------------------------------------------------------------------ */
+
+   var pick = { onInput: null, onEnterInput: null };
+
+   function showPick(title, sub, withInput, placeholder) {
+      $("pick-title").textContent = title;
+      $("pick-sub").textContent = sub || "";
+      var inp = $("pick-input");
+      inp.style.display = withInput ? "" : "none";
+      inp.value = "";
+      inp.placeholder = placeholder || "";
+      inp.oninput = function () { if (pick.onInput) pick.onInput(inp.value); };
+      $("pick-list").innerHTML = "";
+      R.showScreen("screen-pick", R.currentScreen() !== "screen-pick");
+   }
+
+   function pickItem(label, meta, fn, cls) {
+      var b = R.el("button", "item" + (cls ? " " + cls : ""),
+         "<span>" + R.esc(label) + "</span><span class=\"meta\">" + R.esc(meta || "") + "</span>");
+      b.onclick = fn;
+      $("pick-list").appendChild(b);
+      return b;
+   }
+
+   /* ---- folder picker ---- */
+
+   function pickFolder(c, first) {
+      usbRoot().then(function (root) {
+         if (!root) { R.fail("Nenhum pendrive encontrado"); return; }
+         browseFolder(c, cfg(c).folder || root, root, first);
+      });
+   }
+
+   function browseFolder(c, path, root, first) {
+      pick.onInput = null;
+      showPick("Pasta dos jogos: " + c.name, path, false);
+      if (first) $("pick-sub").textContent = path + "  ·  escolha a pasta onde estão os jogos de " + c.name;
+      R.listUsb(path).then(function (list) {
+         var dirs = list.filter(function (f) { return f.isDirectory && f.name.charAt(0) !== "."; })
+            .sort(function (a, b) { return a.name.localeCompare(b.name); });
+         var compatible = list.filter(function (f) { return !f.isDirectory && c.ext.concat(c.disc ? [] : ["zip", "7z"]).indexOf(extOf(f.name)) >= 0; }).length;
+         pickItem("✔ Usar esta pasta", compatible + " arquivo(s) compatível(is)", function () {
+            cfg(c, { folder: path });
+            metaMem[c.id] = null;
+            loadLibrary(c, path);
+         }, "accent");
+         if (path !== root) pickItem("⬆ Pasta acima", "", function () { browseFolder(c, path.slice(0, path.lastIndexOf("/")), root); });
+         dirs.forEach(function (d) {
+            pickItem("📁 " + d.name, "", function () { browseFolder(c, path + "/" + d.name, root); });
+         });
+         R.focusFirst();
+      });
+   }
+
+   /* ---- search inside the library ---- */
+
+   function openSearch() {
+      showPick("Buscar em " + lib.c.name, lib.items.length + " jogos · digite parte do nome", true, "Nome do jogo…");
+      function fill(q) {
+         var list = $("pick-list");
+         list.innerHTML = "";
+         var nq = norm(q);
+         var res = lib.items.map(function (it, i) { return { it: it, i: i }; }).filter(function (x) {
+            if (!nq) return true;
+            return norm(x.it.title).indexOf(nq) >= 0 || norm(x.it.file.name).indexOf(nq) >= 0;
+         }).slice(0, 60);
+         res.forEach(function (x) {
+            pickItem(x.it.title, x.it.file.name, function () { lib.sel = x.i; backToFlow(); });
+         });
+         if (!res.length) list.appendChild(R.el("div", "muted", "Nada encontrado."));
+      }
+      pick.onInput = fill;
+      fill("");
+   }
+
+   /* ---- manual identification ---- */
+
+   function openIdentify() {
+      var it = lib.items[lib.sel];
+      if (!it) return;
+      var c = lib.c;
+      var sys = it.meta.sys || sysFor(c, it.file.name);
+      if (!sys) { R.fail("Sem banco de dados para " + c.name); return; }
+      R.loading("Carregando banco de dados…", null);
+      loadDb(c, sys).then(function (idx) {
+         R.loading(null);
+         showPick("Identificar jogo", it.file.name + " · digite o nome para buscar no banco de dados", true, "Nome do jogo…");
+         function fill(q) {
+            var list = $("pick-list");
+            list.innerHTML = "";
+            var res = fuzzy(idx, q || (it.meta.st === "ok" && it.meta.t) || it.meta.sg || baseOf(it.file.name), 25);
+            if (!q && it.meta.st === "ok" && it.meta.t) {
+               pickItem("✔ Manter: " + it.meta.t, "atual", function () { choose(it.meta.t); }, "accent");
+            } else if (!q && it.meta.sg) {
+               pickItem("✔ Usar sugestão: " + it.meta.sg, "", function () { choose(it.meta.sg); }, "accent");
+            }
+            res.forEach(function (r) {
+               if (!q && (idx.names[r.i] === it.meta.t || idx.names[r.i] === it.meta.sg)) return;
+               pickItem(idx.names[r.i], Math.round(r.score * 100) + "%", function () { choose(idx.names[r.i]); });
+            });
+         }
+         function choose(title) {
+            var meta = metaMem[c.id];
+            var m = meta.files[it.file.name] || {};
+            m.t = title; m.st = "ok"; m.sys = sys; m.sg = null; m.manual = true;
+            meta.files[it.file.name] = m;
+            it.meta = m; it.title = title;
+            R.loading("Baixando capa…", null);
+            fetchCover(c, it, sys, title).then(function (res) {
+               if (res && res.saved) { m.cv = res.saved; delete lib.urls[it.file.name]; }
+               return saveMeta(c);
+            }).then(function () {
+               R.loading(null);
+               offerRename(it, title);
+            });
+         }
+         pick.onInput = fill;
+         fill("");
+      }, function (e) { R.fail("Não consegui baixar o banco de dados", e); });
+   }
+
+   function offerRename(it, title) {
+      var c = lib.c;
+      var e = extOf(it.file.name);
+      var newName = safeFile(title) + "." + e;
+      var canRename = !c.arcade && ["cue", "m3u", "ccd", "gdi", "toc"].indexOf(e) < 0 && newName !== it.file.name;
+      pick.onInput = null;
+      showPick("Jogo identificado", title, false);
+      if (canRename) {
+         pickItem("Renomear arquivo para: " + newName, "", function () { renameItem(it, newName); }, "accent");
+      } else if (c.arcade) {
+         $("pick-sub").textContent = title + " · arquivos de arcade não podem ser renomeados (o emulador usa o nome curto).";
+      }
+      pickItem(canRename ? "Manter o nome atual" : "OK", "", backToFlow);
+      R.focusFirst();
+   }
+
+   function backToFlow() {
+      showLibrary();
+      setLibFocus("flow");
+      render();
+   }
+
+   function renameItem(it, newName) {
+      var c = lib.c;
+      var from = it.folder + "/" + it.file.name;
+      var to = it.folder + "/" + newName;
+      R.loading("Renomeando…", null);
+      moveUsb(from, to).then(function () {
+         var meta = metaMem[c.id];
+         var m = meta.files[it.file.name];
+         delete meta.files[it.file.name];
+         var oldCover = m && m.cv;
+         return usbRoot().then(function (root) {
+            if (oldCover && root) {
+               var newCover = coverPath(root, c, newName);
+               return moveUsb(oldCover, newCover).then(function () { m.cv = newCover; }, function () { /* keep old */ });
+            }
+         }).then(function () {
+            meta.files[newName] = m;
+            return saveMeta(c);
+         });
+      }).then(function () {
+         R.loading(null);
+         return loadLibrary(c, lib.folder);
+      }).then(function () {
+         lib.items.forEach(function (x, i) { if (x.file.name === newName) lib.sel = i; });
+         setLibFocus("flow");
+         render();
+      }).catch(function (e) {
+         R.fail("Não consegui renomear (o pendrive está protegido contra escrita?)", e);
+      });
+   }
+
+   /* ---- emulator choice ---- */
+
+   function openCoreChoice() {
+      var c = lib.c;
+      pick.onInput = null;
+      showPick("Emulador para " + c.name, "o mais leve fica primeiro", false);
+      c.cores.map(coreById).filter(Boolean).forEach(function (core, i) {
+         var cur = currentCore(c) === core;
+         pickItem((cur ? "● " : "○ ") + core.emu, core.name + (i === 0 ? " · recomendado" : ""), function () {
+            cfg(c, { core: core.id });
+            updateCoreButton();
+            backToFlow();
+         }, cur ? "accent" : "");
+      });
+      R.focusFirst();
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Keys                                                                 */
+   /* ------------------------------------------------------------------ */
+
+   var K_CH_UP = 427, K_CH_DOWN = 428, K_REW = 412, K_FF = 417;
+
+   function handleKey(screen, e, focused, inInput) {
+      var K = R.KEY;
+      var code = e.keyCode;
+      if (screen === "screen-library") {
+         if (code === K.YELLOW) { openSearch(); return true; }
+         if (code === K.BLUE) { updateCovers(false); return true; }
+         if (code === K.GREEN) { openIdentify(); return true; }
+         if (code === K_CH_UP || code === K_FF) { move(10); return true; }
+         if (code === K_CH_DOWN || code === K_REW) { move(-10); return true; }
+         if (lib.focus === "flow") {
+            if (code === K.LEFT) { move(-1); return true; }
+            if (code === K.RIGHT) { move(1); return true; }
+            if (code === K.ENTER) { play(); return true; }
+            if (code === K.DOWN) { lib.focus = "bar"; $("coverflow").classList.remove("active"); R.setFocus($("lib-play")); return true; }
+            if (code === K.UP) return true;
+            return false; /* BACK -> launcher */
+         }
+         /* button bar */
+         if (code === K.UP) { setLibFocus("flow"); return true; }
+         return false;
+      }
+      if (screen === "screen-pick") {
+         if (inInput && code === K.ENTER) {
+            var first = $("pick-list").querySelector(".item");
+            if (first) R.setFocus(first);
+            return true;
+         }
+         if (inInput && code === K.DOWN) {
+            var f2 = $("pick-list").querySelector(".item");
+            if (f2) R.setFocus(f2);
+            return true;
+         }
+         if (code === K_CH_UP || code === K_CH_DOWN) {
+            var items = [].slice.call($("pick-list").querySelectorAll(".item"));
+            var at = items.indexOf(focused);
+            var to = items[Math.max(0, Math.min(items.length - 1, (at < 0 ? 0 : at) + (code === K_CH_UP ? 10 : -10)))];
+            if (to) R.setFocus(to);
+            return true;
+         }
+         return false;
+      }
+      if (screen === "screen-home") {
+         if (code === K.LEFT || code === K.RIGHT || code === K.UP || code === K.DOWN) tick();
+      }
+      return false;
+   }
+
+   /* ------------------------------------------------------------------ */
+   /* Init                                                                 */
+   /* ------------------------------------------------------------------ */
+
+   function init() {
+      R = window.RAPlus;
+      buildChannels();
+      clock();
+      setInterval(clock, 15000);
+      $("btn-allcores").onclick = function () { R.showScreen("screen-cores"); };
+      $("lib-play").onclick = play;
+      $("lib-search").onclick = openSearch;
+      $("lib-update").onclick = function () { updateCovers(false); };
+      $("lib-fix").onclick = openIdentify;
+      $("lib-core").onclick = openCoreChoice;
+      $("lib-folder").onclick = function () { pickFolder(lib.c, false); };
+      $("coverflow").onclick = function () { setLibFocus("flow"); };
+   }
+
+   window.RAPlusUI = {
+      init: init,
+      handleKey: handleKey,
+      /* exposed for tests */
+      _t: { parseDat: parseDat, fuzzy: fuzzy, prepareFuzzy: prepareFuzzy, norm: norm, crc32: crc32, zipMain: zipMain,
+            thumbName: thumbName, CONSOLES: CONSOLES, identify: identify, dbMem: dbMem, lib: lib, metaMem: metaMem }
+   };
+})();
