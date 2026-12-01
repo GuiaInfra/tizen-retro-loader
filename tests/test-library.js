@@ -232,6 +232,32 @@ const loadingOn = () => $("loading").classList.contains("active");
   key(10009);
   check("history clean: BACK -> home", active() === "screen-home", active());
 
+  // ---- cover write failure: cover must still show, with a warning ----
+  [...w.document.querySelectorAll(".tile.channel")].find(c => c.textContent.includes("Master System")).click();
+  await until(() => active() === "screen-library" && !loadingOn());
+  const smsMeta = T.metaMem.sms.files;
+  Object.keys(smsMeta).forEach(k => { delete smsMeta[k].cv; delete smsMeta[k].cu; });
+  T.lib.items.forEach(i => { delete i.meta.cv; delete i.meta.cu; });
+  T.lib.urls = {};
+  // legacy path also fails here: the mock has no createFile/openStream
+  const origOpen = tizen.filesystem.openFile;
+  try {
+  tizen.filesystem.openFile = function (p, mode) {
+    if (mode !== "r" && /covers\//.test(p)) throw new Error("InvalidValuesError: simulated");
+    return origOpen.apply(this, arguments);
+  };
+  key(406);
+  await until(() => /não gravadas/.test($("loading").textContent), 15000);
+  check("write failure message shown", /não gravadas no pendrive/.test($("loading").textContent), $("loading").textContent);
+  check("write failure message has error", /openFile: .*simulated/.test($("loading").textContent), $("loading").textContent);
+  await until(() => !loadingOn(), 15000);
+  const withCu = Object.keys(smsMeta).filter(k => smsMeta[k].cu);
+  check("meta keeps remote cover url (cu)", withCu.length >= 1 && !smsMeta[withCu[0]].cv, withCu);
+  const imgs = [...w.document.querySelectorAll(".cf-item img")].map(i => i.src);
+  check("cover shown without reopening", imgs.some(s => /^blob:/.test(s)), imgs);
+  } finally { tizen.filesystem.openFile = origOpen; }
+  key(10009);
+
   // ---- channel with no folder -> folder picker ----
   [...w.document.querySelectorAll(".tile.channel")].find(c => c.textContent.includes("Mega Drive")).click();
   await until(() => active() === "screen-pick");

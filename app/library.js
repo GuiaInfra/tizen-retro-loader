@@ -220,12 +220,23 @@
       });
    }
 
+   function errMsg(e) {
+      if (!e) return "erro";
+      var n = e.name || "", m = e.message || "";
+      return (n && m ? n + ": " + m : n || m || String(e));
+   }
+
    function writeUsb(path, data) {
       var dirPath = path.slice(0, path.lastIndexOf("/"));
       var name = path.slice(path.lastIndexOf("/") + 1);
       var isText = typeof data === "string";
+      var errs = [];
       return ensureDir(dirPath).then(function () {
          return new Promise(function (resolve, reject) {
+            function fail(label, e) {
+               errs.push(label + ": " + errMsg(e));
+               reject(new Error(errs.join("; ")));
+            }
             try {
                if (tizen.filesystem.openFile) {
                   var h = tizen.filesystem.openFile(path, "w");
@@ -234,20 +245,24 @@
                   resolve(true);
                   return;
                }
-            } catch (e) { R.log("openFile(w) failed, legacy write", e); }
-            resolveDir(dirPath, "rw").then(function (dir) {
+            } catch (e) { errs.push("openFile: " + errMsg(e)); R.log("openFile(w) failed, legacy write", e); }
+            var rp;
+            try { rp = resolveDir(dirPath, "rw"); } catch (e) { fail("resolveDir", e); return; }
+            rp.then(function (dir) {
                var f;
                try { f = dir.createFile(name); } catch (e) {
-                  try { f = dir.resolve(name); } catch (e2) { reject(e2); return; }
+                  try { f = dir.resolve(name); } catch (e2) { fail("createFile/resolve", e2); return; }
                }
-               f.openStream("w", function (s) {
-                  try {
-                     if (isText) s.write(data); else s.writeBytes(Array.prototype.slice.call(data));
-                     s.close();
-                     resolve(true);
-                  } catch (e) { reject(e); }
-               }, reject, "UTF-8");
-            }, reject);
+               try {
+                  f.openStream("w", function (s) {
+                     try {
+                        if (isText) s.write(data); else s.writeBytes(Array.prototype.slice.call(data));
+                        s.close();
+                        resolve(true);
+                     } catch (e) { fail("openStream", e); }
+                  }, function (e) { fail("openStream", e); }, "UTF-8");
+               } catch (e) { fail("openStream", e); }
+            }, function (e) { fail("resolveDir", e); });
          });
       });
    }
@@ -647,7 +662,7 @@
                var u8 = new Uint8Array(buf);
                if (!root) return { remote: u };
                var p = coverPath(root, c, item.file.name);
-               return writeUsb(p, u8).then(function () { return { saved: p, bytes: u8 }; }, function () { return { remote: u, bytes: u8 }; });
+               return writeUsb(p, u8).then(function () { return { saved: p, bytes: u8 }; }, function (e) { return { remote: u, bytes: u8, err: errMsg(e) }; });
             });
          }, next);
       }
@@ -758,11 +773,12 @@
       if (it.meta.cv) {
          readUsbData(it.meta.cv).then(function (d) {
             if (!d) return;
+            if (lib.urls[key] && lib.urls[key].indexOf("blob:") === 0) URL.revokeObjectURL(lib.urls[key]);
             lib.urls[key] = URL.createObjectURL(new Blob([d], { type: "image/png" }));
             render();
          });
       } else if (it.meta.t && it.meta.sys) {
-         lib.urls[key] = coverUrls(it.meta.sys, it.meta.t)[0];
+         lib.urls[key] = it.meta.cu || coverUrls(it.meta.sys, it.meta.t)[0];
       }
       return lib.urls[key];
    }
@@ -833,6 +849,15 @@
       R.playUsbFile(core, it.file, it.folder);
    }
 
+   /* write failed: keep the remote URL in meta and show the image now */
+   function applyRemote(c, it, m, res) {
+      m.cu = res.remote;
+      var key = it.file.name;
+      if (lib.c !== c || lib.items.indexOf(it) < 0) return;
+      if (lib.urls[key] && lib.urls[key].indexOf("blob:") === 0) URL.revokeObjectURL(lib.urls[key]);
+      lib.urls[key] = res.bytes ? URL.createObjectURL(new Blob([res.bytes], { type: "image/png" })) : res.remote;
+   }
+
    /* ---- Update covers (whole folder) ---- */
 
    var updating = false;
@@ -844,7 +869,7 @@
       if (!todo.length) { R.loading("Todas as capas já foram baixadas.", 1); setTimeout(function () { R.loading(null); }, 1200); return; }
       updating = true;
       var meta = metaMem[c.id];
-      var stats = { ok: 0, cover: 0, unk: 0 };
+      var stats = { ok: 0, cover: 0, unk: 0, wfail: 0, werr: "" };
       var i = 0;
       function step() {
          if (i >= todo.length) return Promise.resolve();
@@ -854,13 +879,19 @@
             var m = meta.files[it.file.name] || {};
             if (m.manual) r = { t: m.t, st: "ok", sys: m.sys || r.sys };
             m.st = r.st; m.sys = r.sys; m.sg = r.sg || null;
-            if (r.t) { m.t = r.t; it.title = r.t; stats.ok++; } else stats.unk++;
+            if (r.t) { if (m.t !== r.t) delete m.cu; m.t = r.t; it.title = r.t; stats.ok++; } else stats.unk++;
             meta.files[it.file.name] = m;
             it.meta = m;
             if (!r.t || !r.sys) return;
             return fetchCover(c, it, r.sys, r.t).then(function (res) {
-               if (res && res.saved) { m.cv = res.saved; stats.cover++; delete lib.urls[it.file.name]; }
-               else if (res) stats.cover++;
+               if (res && res.saved) { m.cv = res.saved; delete m.cu; stats.cover++; delete lib.urls[it.file.name]; }
+               else if (res && res.remote) {
+                  applyRemote(c, it, m, res);
+                  stats.cover++; stats.wfail++;
+                  if (res.err) stats.werr = res.err;
+                  if (lib.c === c && lib.items.indexOf(it) >= 0) render();
+               } else if (res) stats.cover++;
+               else delete m.cu;
             });
          }).catch(function (e) { R.log("identify failed", it.file.name, e); stats.unk++; })
            .then(function () { return sleep(5); }).then(step);
@@ -870,8 +901,10 @@
       }).then(function () {
          updating = false;
          lib.items.sort(function (a, b) { return a.title.localeCompare(b.title); });
-         R.loading("Pronto: " + stats.ok + " identificados, " + stats.cover + " capas, " + stats.unk + " sem identificação.", 1);
-         setTimeout(function () { R.loading(null); render(); }, 2500);
+         var msg = "Pronto: " + stats.ok + " identificados, " + stats.cover + " capas, " + stats.unk + " sem identificação.";
+         if (stats.wfail > 0) msg += " · " + stats.wfail + " capas não gravadas no pendrive (" + String(stats.werr || "erro").slice(0, 120) + ")";
+         R.loading(msg, 1);
+         setTimeout(function () { R.loading(null); render(); }, stats.wfail > 0 ? 6000 : 2500);
       }, function (e) { updating = false; R.fail("Falha ao atualizar capas", e); });
    }
 
@@ -981,13 +1014,20 @@
          function choose(title) {
             var meta = metaMem[c.id];
             var m = meta.files[it.file.name] || {};
+            if (m.t !== title) delete m.cu;
             m.t = title; m.st = "ok"; m.sys = sys; m.sg = null; m.manual = true;
             meta.files[it.file.name] = m;
             it.meta = m; it.title = title;
             R.loading("Baixando capa…", null);
             fetchCover(c, it, sys, title).then(function (res) {
-               if (res && res.saved) { m.cv = res.saved; delete lib.urls[it.file.name]; }
-               return saveMeta(c);
+               var failed = false;
+               if (res && res.saved) { m.cv = res.saved; delete m.cu; delete lib.urls[it.file.name]; }
+               else if (res && res.remote) {
+                  applyRemote(c, it, m, res);
+                  failed = true;
+                  R.loading("Capa não gravada no pendrive: " + String(res.err || "erro").slice(0, 120), 1);
+               } else delete m.cu;
+               return saveMeta(c).then(function () { return failed ? sleep(4000) : null; });
             }).then(function () {
                R.loading(null);
                offerRename(it, title);
