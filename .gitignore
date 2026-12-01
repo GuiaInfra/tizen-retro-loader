@@ -6,3 +6,8 @@ site/
 # test fixtures downloaded by tests/fetch-fixtures.sh
 tests/fixtures/*.dat
 node_modules/
+
+# Claude Code: arquivos locais, nunca versionar
+.claude/memory/
+.claude/settings.local.json
+CLAUDE.local.md
