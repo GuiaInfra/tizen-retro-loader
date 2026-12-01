@@ -55,6 +55,13 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
 6. Remover reset do botão Share/Select; sons/música estilo Wii opcionais.
 7. Projeto futuro: remake do Kenseiden na Godot (só quando ele pedir).
 
+## Como publicar uma versão (padrão para os projetos)
+- Claude altera o código, sobe a versão em `tizen/config.xml` e faz push no `main`.
+- Esta sessão **não pode criar Releases** pela API → existe o fluxo
+  `.github/workflows/release.yml`: Anderson abre **Actions → Publicar Release →
+  Run workflow**, informa a versão e ele monta o `.wgt` e cria o Release sozinho
+  (usa o token próprio do GitHub, sem segredos).
+
 ## Não fazer
 - Não indicar sites de ROMs/BIOS. Não renomear zips de arcade.
 - Não gastar tokens à toa: ele pediu economia — mudanças focadas, testes curtos.

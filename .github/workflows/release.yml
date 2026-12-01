@@ -1,0 +1,52 @@
+# Publicar Release: monta o .wgt a partir do código e cria a página de download.
+# Uso: Actions -> "Publicar Release" -> Run workflow -> informe a versão.
+name: Publicar Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão (ex.: 0.4.0)"
+        required: true
+        default: "0.4.0"
+      prerelease:
+        description: "Marcar como beta (pre-release)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Montar o .wgt
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          set -e
+          echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Versão inválida: $V"; exit 1; }
+          mkdir wgt
+          cp -r app/. wgt/
+          cp tizen/config.xml tizen/icon.png LICENSE wgt/
+          sed -i -E "s/(<widget[^>]* version=\")[^\"]*\"/\1$V\"/" wgt/config.xml
+          grep -o 'version="[^"]*"' wgt/config.xml | head -2
+          (cd wgt && zip -qr9 -X "../TizenRetroLoader-$V.wgt" .)
+          ls -la "TizenRetroLoader-$V.wgt"
+
+      - name: Criar o Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          FLAG=""
+          [ "$PRE" = "true" ] && FLAG="--prerelease"
+          gh release create "v$V" "TizenRetroLoader-$V.wgt" \
+            --target "$GITHUB_SHA" \
+            --title "Tizen Retro Loader $V" \
+            --notes "Instale o .wgt pelo Apps2Samsung → Instalar → Arquivo WGT/TPK. Novidades e pendências: veja o CLAUDE.md e o README." \
+            $FLAG
