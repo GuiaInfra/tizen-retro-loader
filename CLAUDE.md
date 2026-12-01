@@ -27,7 +27,10 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
   CRC/nome/fuzzy), Identificar/renomear, busca, pasta e emulador por console.
   Dados no pendrive: `/retroarchplus/{covers,db,library}`.
 - `tizen/config.xml` — privilégios (inclui filesystem.write).
-- `tests/` — jsdom com filesystem Tizen simulado (`node tests/test-library.js`).
+- `tests/` — jsdom com filesystem Tizen simulado. O jsdom fica fora do projeto, em
+  `D:\Ferramentas\node-tests` (instalar lá: `npm install jsdom`). Rodar os testes:
+  `NODE_PATH="D:/Ferramentas/node-tests/node_modules" node tests/test-library.js`
+  (idem `tests/test-bios.js`). As DATs de `tests/fixtures/` vêm de `sh tests/fetch-fixtures.sh`.
 - CI herdado do upstream só roda manualmente (workflow_dispatch). Núcleos ainda vêm de
   `sype0.github.io/retroarch-tizen` (ASSET_BASE em app.js).
 
