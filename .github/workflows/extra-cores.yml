@@ -82,7 +82,17 @@ jobs:
           source "$HOME/emsdk/emsdk_env.sh"
           git clone --depth 1 --recursive https://github.com/libretro/picodrive.git core
           git clone --depth 1 https://github.com/libretro/RetroArch.git ra
-          tools/extra-cores/build-core.sh core picodrive -f Makefile.libretro
+          # libretro-common's memmap.h treats Emscripten as a platform without
+          # <sys/mman.h> and declares mmap() with a 32-bit offset; Emscripten's
+          # mmap takes a 64-bit off_t, so wasm-ld replaced every call with a trap
+          # ("function signature mismatch: mmap" -> "unreachable" in PicoCartLoad).
+          sed -i 's/ || defined(__EMSCRIPTEN__)$//' core/platform/libretro/libretro-common/include/memmap.h
+          ! grep -n "__EMSCRIPTEN__" core/platform/libretro/libretro-common/include/memmap.h
+          set -o pipefail
+          tools/extra-cores/build-core.sh core picodrive -f Makefile.libretro 2>&1 | tee /tmp/build.log
+          if grep -n "function signature mismatch" /tmp/build.log; then
+            echo "::error::signature mismatch: the call would trap at run time"; exit 1
+          fi
 
       - name: Publish
         env:
