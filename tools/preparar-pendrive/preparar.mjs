@@ -20,6 +20,8 @@
  *    para decidir (ex.: CRC desconhecido com extensão de mais de um console).
  * --simular não altera nada na pasta: só gera relatorio-simulacao.txt.
  * --vigiar fica observando <pasta>/_entrada e processa o que chegar.
+ * Downloads em andamento (.crdownload, .part…) e arquivos alterados há menos de
+ * 2 minutos (--espera=<segundos>) ficam para a próxima rodada.
  */
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -39,6 +41,9 @@ const RAW = "https://raw.githubusercontent.com/";
 const DB_BASE = RAW + "libretro/libretro-database/master/metadat/";
 const SYSTEM_DAT = RAW + "libretro/libretro-database/master/dat/System.dat";
 const ARCHIVES = ["zip", "7z", "rar"];
+/* download ainda em andamento: arquivo temporário do navegador ou alterado há pouco */
+const PARTIAL = ["crdownload", "part", "partial", "download", "opdownload", "tmp", "!ut", "aria2"];
+let waiting = 0;
 const JUNK = ["torrent", "xml", "sqlite", "jpg", "jpeg", "png", "gif", "txt", "nfo", "url", "db", "ini", "html", "htm", "sfv", "md5", "sha1", "log", "lnk"];
 /* BIOS que cada sistema realmente usa (System.dat -> nome exigido pelo core) */
 const BIOS_SECTIONS = {
@@ -72,7 +77,7 @@ const consoleById = id => L.CONSOLES.find(c => c.id === id);
 /* Opções                                                               */
 /* ------------------------------------------------------------------ */
 function parseArgs(argv) {
-   const o = { dest: null, simular: false, vigiar: false, capas: true, sevenZip: null, datDir: null, thumbBase: RAW + "libretro-thumbnails/", lixeira: "auto" };
+   const o = { dest: null, simular: false, vigiar: false, capas: true, sevenZip: null, datDir: null, thumbBase: RAW + "libretro-thumbnails/", lixeira: "auto", esperaMs: 2 * 60 * 1000 };
    for (const a of argv) {
       if (a === "--simular") o.simular = true;
       else if (a === "--vigiar") o.vigiar = true;
@@ -81,6 +86,7 @@ function parseArgs(argv) {
       else if (a.startsWith("--dat-dir=")) o.datDir = a.slice(10);          /* testes: DATs locais */
       else if (a.startsWith("--thumb-base=")) o.thumbBase = a.slice(13);    /* testes: capas locais */
       else if (a.startsWith("--lixeira=")) o.lixeira = a.slice(10);         /* auto | mover */
+      else if (a.startsWith("--espera=")) o.esperaMs = (+a.slice(9) || 0) * 1000;   /* segundos sem alteração antes de processar */
       else if (!a.startsWith("--") && !o.dest) o.dest = path.resolve(a);
       else throw new Error("opção desconhecida: " + a);
    }
@@ -314,10 +320,18 @@ async function processRoot(o) {
       for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
          if (!parts.length && (MANAGED.has(lower(d.name)) || /^relatorio-/.test(d.name))) continue;
          const p = path.join(dir, d.name);
-         if (d.isDirectory()) walk(p, parts.concat(d.name));
-         else if (d.isFile()) inputs.push({ p, parts: parts.concat(d.name), original: true });
+         if (d.isDirectory()) { walk(p, parts.concat(d.name)); continue; }
+         if (!d.isFile()) continue;
+         const st = fs.statSync(p);
+         if (PARTIAL.includes(extOf(d.name)) || st.size === 0 || Date.now() - st.mtimeMs < o.esperaMs) {
+            waiting++;
+            log.add("AGUARDA", parts.concat(d.name).join("/") + " (download em andamento ou recém-copiado: fica para a próxima rodada)");
+            continue;
+         }
+         inputs.push({ p, parts: parts.concat(d.name), original: true });
       }
    }
+   waiting = 0;
    walk(o.dest, []);
    if (!inputs.length) { log.add("INFO", "Nada novo para processar."); return ops; }
 
@@ -725,6 +739,7 @@ function watch(o) {
       try { await runOnce(o); } catch (e) { console.error("Falhou:", e); }
       busy = false;
       if (again) { again = false; schedule(); }
+      else if (waiting) { clearTimeout(timer); timer = setTimeout(go, 60000); }   /* tenta de novo em 1 min */
    }
    function schedule() { clearTimeout(timer); timer = setTimeout(go, 5000); }
    fs.watch(inbox, { recursive: true }, schedule);
