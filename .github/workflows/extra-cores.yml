@@ -88,6 +88,11 @@ jobs:
           # ("function signature mismatch: mmap" -> "unreachable" in PicoCartLoad).
           sed -i 's/ || defined(__EMSCRIPTEN__)$//' core/platform/libretro/libretro-common/include/memmap.h
           ! grep -n "__EMSCRIPTEN__" core/platform/libretro/libretro-common/include/memmap.h
+          # plat_mmap() asks for fixed addresses as a hint (for the 32X dynarec,
+          # unused on wasm); Emscripten answers any hint with EINVAL ("mmap(02000000)
+          # failed: 28"), so drop the hint there.
+          sed -i 's|^   req = (void \*)(uintptr_t)addr;$|&\n#ifdef __EMSCRIPTEN__\n   req = NULL;\n#endif|' core/platform/libretro/libretro.c
+          grep -n -A2 "req = (void \*)(uintptr_t)addr;" core/platform/libretro/libretro.c | grep -q "req = NULL"
           set -o pipefail
           tools/extra-cores/build-core.sh core picodrive -f Makefile.libretro 2>&1 | tee /tmp/build.log
           if grep -n "function signature mismatch" /tmp/build.log; then
