@@ -359,3 +359,195 @@ body {
 /* more room for the cover flow */
 #launcher:has(#screen-library.active) header,
 #launcher:has(#screen-pick.active) header { display: none; }
+
+/* ===================================================================== */
+/* 0.5: main screen in the spirit of USB Loader GX, modern console look   */
+/* ===================================================================== */
+
+:root {
+   --bg0: #070a12;
+   --bg1: #0e1424;
+   --panel: rgba(255, 255, 255, 0.06);
+   --panel-hi: rgba(255, 255, 255, 0.12);
+   --line: rgba(255, 255, 255, 0.10);
+   --accent: #4d8dff;
+   --accent2: #7ab8ff;
+   --text: #eef2fa;
+   --muted: #93a0b8;
+   --gold: #ffc940;
+}
+
+body {
+   background:
+      radial-gradient(ellipse 80% 55% at 50% 38%, rgba(77, 141, 255, 0.16), transparent 70%),
+      radial-gradient(ellipse at 50% 120%, #1a2440 0%, transparent 60%),
+      linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 100%);
+   color: var(--text);
+}
+
+.ico { width: 34px; height: 34px; flex: none; }
+
+#launcher:has(#screen-library.active) { padding: 28px 56px 26px; }
+#launcher:has(#screen-setup.active) header { display: none; }
+
+/* ---- top bar ---- */
+.topbar {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   gap: 18px;
+}
+
+.sys-tabs, .top-actions {
+   display: flex;
+   gap: 6px;
+   padding: 8px;
+   background: var(--panel);
+   border: 1px solid var(--line);
+   border-radius: 999px;
+}
+
+.btn.tab, .btn.tb {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   height: 64px;
+   padding: 0 22px;
+   border-radius: 999px;
+   border: 2px solid transparent;
+   background: transparent;
+   color: var(--muted);
+   font-size: 24px;
+   font-weight: 600;
+   letter-spacing: .5px;
+   transition: background .15s, color .15s, transform .15s;
+}
+
+.btn.tb { width: 64px; padding: 0; justify-content: center; }
+.btn.tab img { height: 40px; max-width: 64px; object-fit: contain; filter: grayscale(.6) brightness(.9); }
+.btn.tab.current { background: var(--accent); color: #fff; box-shadow: 0 4px 18px rgba(77, 141, 255, .45); }
+.btn.tab.current img { filter: none; }
+.btn.tb.on { color: var(--gold); background: rgba(255, 201, 64, .14); }
+.topbar .btn.focused { transform: scale(1.06); border-color: #fff; background: var(--panel-hi); color: #fff; }
+.topbar .btn.tab.current.focused { background: var(--accent); }
+
+/* ---- cover flow: arc ---- */
+.coverflow { perspective: 1600px; min-height: 470px; overflow: hidden; border-radius: 0; }
+.cf-track { top: 50%; }
+
+.cf-item {
+   left: -165px;
+   top: -230px;
+   width: 330px;
+   height: 460px;
+   border-radius: 14px;
+   background: #141b2c;
+   transition: transform .25s cubic-bezier(.2, .8, .3, 1), opacity .25s;
+   -webkit-box-reflect: below 4px linear-gradient(transparent 82%, rgba(255, 255, 255, .14));
+   box-shadow: 0 18px 40px rgba(0, 0, 0, .65);
+}
+
+.cf-item img { background: #0b1020; object-fit: contain; }
+.cf-item:not(.center) img { filter: brightness(.72); }
+
+.coverflow.active .cf-item.center {
+   box-shadow: 0 0 0 4px var(--accent2), 0 0 50px rgba(77, 141, 255, .55), 0 24px 50px rgba(0, 0, 0, .7);
+}
+
+.cf-fav {
+   position: absolute;
+   left: 10px;
+   top: 10px;
+   z-index: 2;
+   width: 46px;
+   height: 46px;
+   border-radius: 50%;
+   background: rgba(10, 14, 24, .75);
+   color: var(--gold);
+   display: flex;
+   align-items: center;
+   justify-content: center;
+}
+.cf-fav .ico { width: 28px; height: 28px; fill: currentColor; }
+.cf-empty { font-size: 30px; line-height: 1.5; }
+
+/* ---- title + clock ---- */
+.lib-info { min-height: 92px; margin-top: 4px; }
+.lib-info .li-title { font-size: 40px; font-weight: 700; color: #fff; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.lib-info .li-sub { font-size: 22px; margin-top: 4px; }
+.lib-info .muted, .lib-info .warn { font-size: 22px; }
+.li-fav .ico { width: 34px; height: 34px; color: var(--gold); fill: var(--gold); }
+
+.big-clock {
+   display: flex;
+   align-items: baseline;
+   justify-content: center;
+   gap: 18px;
+   margin: 2px 0 10px;
+   color: var(--muted);
+}
+.big-clock .hm { font-size: 64px; font-weight: 300; letter-spacing: 6px; color: #dfe6f5; font-variant-numeric: tabular-nums; }
+.big-clock .day { font-size: 24px; }
+
+/* ---- dock ---- */
+.dock {
+   display: flex;
+   align-items: center;
+   gap: 26px;
+   padding: 14px 22px;
+   background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .03));
+   border: 1px solid var(--line);
+   border-radius: 999px;
+}
+
+.btn.dock-round {
+   width: 108px;
+   height: 108px;
+   flex: none;
+   border-radius: 50%;
+   padding: 0;
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   background: radial-gradient(circle at 50% 35%, #243252, #131a2c);
+   border: 3px solid rgba(122, 184, 255, .35);
+   color: var(--accent2);
+}
+.btn.dock-round .ico { width: 50px; height: 50px; }
+#lib-exit { color: #ff7a7a; border-color: rgba(255, 122, 122, .35); }
+
+.dock-mid { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.dock-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+
+.btn.dk {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   padding: 12px 22px;
+   border-radius: 999px;
+   background: var(--panel);
+   border: 2px solid transparent;
+   font-size: 23px;
+   color: #d6deee;
+}
+.btn.dk .ico { width: 28px; height: 28px; }
+#lib-play { background: var(--accent); color: #fff; }
+#lib-fav.on { color: var(--gold); }
+#lib-fav.on .ico { fill: var(--gold); }
+.lib-count { font-size: 21px; color: var(--muted); }
+
+.dock .btn.focused, .dock .btn.dock-round.focused {
+   transform: scale(1.08);
+   border-color: #fff;
+   background: var(--panel-hi);
+   color: #fff;
+   box-shadow: 0 0 24px rgba(122, 184, 255, .5);
+}
+.dock #lib-play.focused { background: var(--accent); }
+
+/* lists (setup, pickers) in the same style */
+.item { background: var(--panel); border: 2px solid transparent; }
+.item.accent { background: rgba(77, 141, 255, .18); }
+.focused { border-color: var(--accent2); background: var(--panel-hi); }
+#loading-bar { background: var(--accent); }
+.spinner { border-top-color: var(--accent); }

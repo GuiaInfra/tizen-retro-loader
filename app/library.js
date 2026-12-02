@@ -77,6 +77,24 @@
    ];
 
    var R = null;                 /* window.RAPlus, set in init() */
+
+   /* line icons (24x24), drawn with currentColor */
+   var ICO = {
+      play: '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>',
+      star: '<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/>',
+      image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
+      refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+      edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+      pad: '<path d="M7 8h10a4 4 0 0 1 4 4l.7 4.2a2 2 0 0 1-3.6 1.5L16 15H8l-2.1 2.7a2 2 0 0 1-3.6-1.5L3 12a4 4 0 0 1 4-4z"/><path d="M8 10v4M6 12h4"/><circle cx="16" cy="11" r=".6"/><circle cx="17.5" cy="13" r=".6"/>',
+      folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
+      grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+      gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+      power: '<path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>'
+   };
+   function icon(name) {
+      return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICO[name] + "</svg>";
+   }
    var $ = function (id) { return document.getElementById(id); };
    var hasTizen = typeof tizen !== "undefined";
 
@@ -486,7 +504,8 @@
       return cur;
    }
 
-   /* meta: { files: { fileName: { t: title, st: "ok"|"suggest"|"unknown", sg: suggestion, cv: coverFile } } } */
+   /* meta: { files: { fileName: { t: title, st: "ok"|"suggest"|"unknown", sg: suggestion, cv: coverFile,
+                                   ck: cover kind chosen by the user, fav: true } } } */
    var metaMem = {};
 
    function metaPath(root, c) { return root + "/" + DATA_DIR + "/library/" + c.id + ".json"; }
@@ -659,8 +678,9 @@
    }
 
    /* downloads the first available image and saves it on the USB drive */
-   function fetchCover(c, item, sys, title) {
+   function fetchCover(c, item, sys, title, only) {
       var urls = coverUrls(sys, title);
+      if (only) urls = only.map(function (k) { return urls[k]; });
       var i = 0;
       function next() {
          if (i >= urls.length) return Promise.resolve(null);
@@ -701,16 +721,189 @@
 
    function clock() {
       var d = new Date();
+      var hm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+      var day = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1);
       var el = $("clock");
-      if (el) el.textContent = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) +
-         "  " + ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1);
+      if (el) el.textContent = hm + "  " + day;
+      var big = $("big-clock");
+      if (big) big.innerHTML = '<span class="hm">' + hm + '</span><span class="day">' + day + "</span>";
    }
 
    /* ------------------------------------------------------------------ */
    /* Library screen (cover flow)                                          */
    /* ------------------------------------------------------------------ */
 
-   var lib = { c: null, folder: null, items: [], sel: 0, focus: "flow", urls: {} };
+   var lib = { c: null, folder: null, all: [], items: [], sel: 0, focus: "flow", urls: {}, favOnly: !!store("favOnly") };
+
+   /* ---- top bar: consoles that have a games folder on the USB drive ---- */
+   var detected = [];   /* [{ c, folder }] */
+
+   function detectConsoles() {
+      return usbRoot().then(function (root) {
+         if (!root) return [];
+         var dirs = {};
+         var tries = [root, root + "/roms", root + "/ROMs", root + "/Roms"];
+         return tries.reduce(function (p, dir) {
+            return p.then(function () {
+               return R.listUsb(dir).then(function (list) {
+                  list.forEach(function (f) { if (f.isDirectory && !(lower(f.name) in dirs)) dirs[lower(f.name)] = dir + "/" + f.name; });
+               }, function () { /* missing */ });
+            });
+         }, Promise.resolve()).then(function () {
+            detected = [];
+            CONSOLES.forEach(function (c) {
+               if (!c.cores.filter(coreById).length) return;
+               var folder = cfg(c).folder;
+               if (!folder) c.folders.some(function (n) { if (dirs[n]) { folder = dirs[n]; return true; } return false; });
+               if (folder) detected.push({ c: c, folder: folder });
+            });
+            return detected;
+         });
+      });
+   }
+
+   function buildTabs() {
+      var bar = $("sys-tabs");
+      bar.innerHTML = "";
+      if (lib.c && !detected.some(function (d) { return d.c === lib.c; })) detected.push({ c: lib.c, folder: lib.folder });
+      detected.forEach(function (d) {
+         var c = d.c;
+         var b = R.el("button", "btn tab" + (lib.c === c ? " current" : ""),
+            '<img alt="" src="' + ICON_BASE + encodeURIComponent(c.icon || c.sys) + '.png" onerror="this.remove()"><span>' + R.esc(c.short) + "</span>");
+         b.title = c.name;
+         b.setAttribute("data-id", c.id);
+         b.onclick = function () { switchConsole(c); };
+         bar.appendChild(b);
+      });
+   }
+
+   function switchConsole(c) {
+      if (lib.c === c) { setLibFocus("flow"); return; }
+      chime();
+      openLibrary(c);
+   }
+
+   function cycleConsole(dir) {
+      if (!detected.length) return;
+      var i = -1;
+      detected.forEach(function (d, k) { if (d.c === lib.c) i = k; });
+      var n = detected[(i + dir + detected.length) % detected.length];
+      if (n && n.c !== lib.c) openLibrary(n.c);
+   }
+
+   /* first screen: the last console played (Arcade the first time) */
+   function start() {
+      showLibrary();
+      buildTabs();
+      if (!R.usbAvailable()) { renderEmpty("Pendrive não disponível (só funciona na TV)."); return; }
+      R.loading("Lendo pendrive…", null);
+      detectConsoles().then(function () {
+         R.loading(null);
+         var want = store("lastConsole") || "arcade";
+         var pickD = function (id) { return detected.filter(function (d) { return d.c.id === id; })[0]; };
+         var d = pickD(want) || pickD("arcade") || detected[0];
+         buildTabs();
+         if (!d) { renderEmpty("Nenhuma pasta de jogos encontrada no pendrive.<br>Crie <b>roms/arcade</b>, <b>roms/snes</b>… ou use o botão de consoles no topo."); return; }
+         openLibrary(d.c);
+      }, function (e) { R.fail("Não consegui ler o pendrive", e); });
+   }
+
+   function renderEmpty(msg) {
+      lib.all = []; lib.items = [];
+      $("cf-track").innerHTML = '<div class="cf-empty">' + msg + "</div>";
+      $("lib-info").innerHTML = "";
+      $("lib-count").textContent = "";
+   }
+
+   function applyFilter(keepName) {
+      lib.items = lib.favOnly ? lib.all.filter(function (it) { return it.meta.fav; }) : lib.all.slice();
+      lib.sel = 0;
+      if (keepName) lib.items.forEach(function (it, i) { if (it.file.name === keepName) lib.sel = i; });
+   }
+
+   function toggleFav() {
+      var it = lib.items[lib.sel];
+      if (!it) return;
+      var meta = metaMem[lib.c.id];
+      var m = meta.files[it.file.name] || {};
+      if (m.fav) delete m.fav; else m.fav = true;
+      meta.files[it.file.name] = m;
+      it.meta = m;
+      chime();
+      if (lib.favOnly && !m.fav) {
+         var keep = lib.items[lib.sel + 1] || lib.items[lib.sel - 1];
+         applyFilter(keep && keep.file.name);
+      }
+      render();
+      saveMeta(lib.c);
+   }
+
+   function toggleFavOnly() {
+      var cur = lib.items[lib.sel];
+      lib.favOnly = !lib.favOnly;
+      store("favOnly", lib.favOnly);
+      applyFilter(cur && cur.file.name);
+      tick();
+      render();
+   }
+
+   /* ---- change cover: box art, title screen or in-game image ---- */
+   var COVER_KINDS = [["Named_Boxarts", "Caixa do jogo"], ["Named_Titles", "Tela de título"], ["Named_Snaps", "Imagem do jogo"]];
+
+   function openCoverChoice() {
+      var it = lib.items[lib.sel];
+      if (!it) return;
+      if (!it.meta.t || !it.meta.sys) { openIdentify(); return; }
+      pick.onInput = null;
+      showPick("Trocar capa", it.title, false);
+      COVER_KINDS.forEach(function (k, i) {
+         var cur = (it.meta.ck || COVER_KINDS[0][0]) === k[0];
+         pickItem(k[1], cur ? "atual" : "", function () { setCover(it, i); }, cur ? "accent" : "");
+      });
+      pickItem("Outro jogo… (identificar de novo)", "", openIdentify);
+      R.focusFirst();
+   }
+
+   function setCover(it, k) {
+      var c = lib.c, m = it.meta, key = it.file.name;
+      R.loading("Baixando " + COVER_KINDS[k][1].toLowerCase() + "…", null);
+      fetchCover(c, it, m.sys, m.t, [k]).then(function (res) {
+         if (!res) { R.loading("Essa imagem não existe para este jogo.", 1); return sleep(2000); }
+         if (lib.urls[key] && lib.urls[key].indexOf("blob:") === 0) URL.revokeObjectURL(lib.urls[key]);
+         delete lib.urls[key];
+         if (res.saved) { m.cv = res.saved; delete m.cu; }
+         else if (res.remote) applyRemote(c, it, m, res);
+         m.ck = COVER_KINDS[k][0];
+         metaMem[c.id].files[key] = m;
+         return saveMeta(c);
+      }).then(function () { R.loading(null); backToFlow(); });
+   }
+
+   /* ---- setup ---- */
+   function openSetup() {
+      pick.onInput = null;
+      showPick("Configurações", "Tizen Retro Loader", false);
+      pickItem("Contador de FPS nos jogos", R.fps() ? "Ligado" : "Desligado", function () { R.fps(!R.fps()); openSetup(); });
+      pickItem("Atalhos do controle e do controle remoto", "", function () { R.showScreen("screen-help"); });
+      pickItem("Todos os consoles", "escolher pasta de outro console", function () { R.showScreen("screen-home"); });
+      pickItem("Todos os emuladores", "lista completa, carregar de outras fontes", function () { R.showScreen("screen-cores"); });
+      pickItem("Restaurar configurações padrão", "", confirmReset);
+      pickItem("Sair para a TV", "", R.exitApp);
+      R.focusFirst();
+   }
+
+   function confirmReset() {
+      pick.onInput = null;
+      showPick("Restaurar configurações padrão?", "Apaga as configurações do RetroArch e também os jogos salvos (saves e estados). Capas, favoritos e jogos no pendrive não são afetados.", false);
+      pickItem("Sim, restaurar", "", function () {
+         ["lastConsole", "favOnly"].forEach(function (k) { try { localStorage.removeItem("rap_" + k); } catch (e) { /* ignore */ } });
+         R.fps(false);
+         R.resetSettings();
+         backToFlow();
+      }, "accent");
+      pickItem("Cancelar", "", backToFlow);
+      R.focusFirst();
+   }
 
    function currentCore(c) {
       var id = cfg(c).core;
@@ -720,7 +913,8 @@
    function openLibrary(c) {
       if (!R.usbAvailable()) { R.fail("Pendrive não disponível (só funciona na TV)"); return; }
       lib.c = c;
-      $("lib-title").textContent = c.name;
+      store("lastConsole", c.id);
+      buildTabs();
       var saved = cfg(c).folder;
       var p = saved ? Promise.resolve(saved) : autoFolder(c);
       R.loading("Lendo pendrive…", null);
@@ -737,15 +931,14 @@
       return Promise.all([scanFolder(c, folder), loadMeta(c), usbRoot()]).then(function (r) {
          var files = r[0], meta = r[1];
          freeUrls();
-         lib.items = files.map(function (x) {
+         lib.all = files.map(function (x) {
             var m = meta.files[x.file.name] || {};
             return { file: x.file, folder: x.folder, meta: m, title: m.t || baseOf(x.file.name) };
          }).sort(function (a, b) { return a.title.localeCompare(b.title); });
-         var last = cfg(c).last;
-         lib.sel = 0;
-         lib.items.forEach(function (it, i) { if (it.file.name === last) lib.sel = i; });
+         applyFilter(cfg(c).last);
          R.loading(null);
          showLibrary();
+         buildTabs();
          updateCoreButton();
          setLibFocus("flow");
          render();
@@ -756,11 +949,8 @@
    function showLibrary() {
       var cur = R.currentScreen();
       if (cur === "screen-library") return;
-      if (cur === "screen-pick") {
-         if (R.backTo("screen-library")) return;
-         R.goBack(); /* first visit: drop the folder picker from the history */
-      }
-      R.showScreen("screen-library", true);
+      if (R.backTo("screen-library")) return;
+      R.showScreen("screen-library", false);   /* main screen: bottom of the history */
    }
 
    function freeUrls() {
@@ -770,7 +960,7 @@
 
    function updateCoreButton() {
       var core = currentCore(lib.c);
-      $("lib-core").textContent = "🎮 " + (core ? core.emu.split(" ·")[0] : "?");
+      $("lib-core").innerHTML = icon("pad") + "<span>" + R.esc(core ? core.emu.split(" ·")[0] : "?") + "</span>";
    }
 
    /* cover image URL for an item: cached file on USB (blob), else remote */
@@ -796,9 +986,11 @@
    function render() {
       var track = $("cf-track");
       var n = lib.items.length;
-      $("lib-count").textContent = n ? (lib.sel + 1) + " / " + n + "  ·  " + lib.folder : "";
+      var favs = lib.all.filter(function (it) { return it.meta.fav; }).length;
+      $("lib-count").textContent = n ? (lib.sel + 1) + " / " + n + " jogos" + (lib.favOnly ? " favoritos" : "") + (favs && !lib.favOnly ? " · ★ " + favs : "") : "";
+      $("tb-fav").classList.toggle("on", lib.favOnly);
       if (!n) {
-         track.innerHTML = '<div class="cf-empty">Nenhum jogo nesta pasta.<br>Use 📁 Pasta para escolher outra.</div>';
+         track.innerHTML = '<div class="cf-empty">' + (lib.favOnly ? "Nenhum favorito neste console.<br>Marque com ★ ou desligue o filtro ★ no topo." : "Nenhum jogo nesta pasta.<br>Use o botão Pasta para escolher outra.") + "</div>";
          $("lib-info").innerHTML = "";
          return;
       }
@@ -808,27 +1000,31 @@
          if (i < 0 || i >= n) continue;
          var it = lib.items[i];
          var url = coverFor(it);
-         var ad = Math.abs(d);
-         var x = d === 0 ? 0 : (d < 0 ? -1 : 1) * (230 + (ad - 1) * 120);
-         var rot = d === 0 ? 0 : (d < 0 ? 62 : -62);
-         var z = d === 0 ? 180 : -ad * 30;
+         var ad = Math.abs(d), sg = d < 0 ? -1 : 1;
+         /* arc: covers turned towards the centre, lower and smaller at the edges */
+         var x = d === 0 ? 0 : sg * (235 + (ad - 1) * 165);
+         var rot = d === 0 ? 0 : -sg * (22 + Math.min(ad, 4) * 3);
+         var z = d === 0 ? 120 : -60 - ad * 45;
+         var y = ad * ad * 5;
          var st = it.meta.st;
-         html += '<div class="cf-item' + (d === 0 ? " center" : "") + '" style="z-index:' + (100 - ad) +
-            ';transform:translateX(' + x + 'px) translateZ(' + z + 'px) rotateY(' + rot + 'deg);opacity:' + (ad > 5 ? 0.35 : 1) + '">' +
+         html += '<div class="cf-item' + (d === 0 ? " center" : "") + (it.meta.fav ? " fav" : "") + '" style="z-index:' + (100 - ad) +
+            ';transform:translate3d(' + x + 'px,' + y + 'px,' + z + 'px) rotateY(' + rot + 'deg);opacity:' + (ad > 5 ? 0.3 : 1) + '">' +
             (url ? '<img src="' + R.esc(url) + '" alt="" onerror="this.parentNode.classList.add(\'noimg\');this.remove()">' : "") +
             '<div class="cf-ph"><span>' + R.esc(it.title) + '</span></div>' +
             (st === "unknown" || st === "suggest" ? '<div class="cf-badge">?</div>' : "") +
+            (it.meta.fav ? '<div class="cf-fav">' + icon("star") + "</div>" : "") +
             "</div>";
       }
       track.innerHTML = html;
       var cur = lib.items[lib.sel];
       var core = currentCore(lib.c);
-      var info = '<div class="li-title">' + R.esc(cur.title) + "</div>" +
-         '<div class="muted">' + R.esc(cur.file.name) + " · " + R.fmtSize(cur.file.fileSize) + "</div>";
-      if (cur.meta.st === "suggest") info += '<div class="warn">Não identificado · sugestão: ' + R.esc(cur.meta.sg) + " (✎ Identificar)</div>";
-      else if (cur.meta.st === "unknown") info += '<div class="warn">Não identificado (✎ Identificar)</div>';
-      else if (!cur.meta.st) info += '<div class="muted">Sem capa ainda · ⟳ Atualizar capas</div>';
+      var info = '<div class="li-title">' + (cur.meta.fav ? '<span class="li-fav">' + icon("star") + "</span>" : "") + R.esc(cur.title) + "</div>" +
+         '<div class="muted li-sub">' + R.esc(lib.c.name) + " · " + R.esc(cur.file.name) + " · " + R.fmtSize(cur.file.fileSize) + "</div>";
+      if (cur.meta.st === "suggest") info += '<div class="warn">Não identificado · sugestão: ' + R.esc(cur.meta.sg) + " (Identificar)</div>";
+      else if (cur.meta.st === "unknown") info += '<div class="warn">Não identificado (Identificar)</div>';
+      else if (!cur.meta.st) info += '<div class="muted">Sem capa ainda · Atualizar capas</div>';
       $("lib-info").innerHTML = info;
+      $("lib-fav").classList.toggle("on", !!cur.meta.fav);
    }
 
    function move(delta) {
@@ -845,6 +1041,8 @@
       lib.focus = where;
       $("coverflow").classList.toggle("active", where === "flow");
       if (where === "flow") R.setFocus(null);
+      else if (where === "top") R.setFocus($("sys-tabs").querySelector(".tab.current") || $("topbar").querySelector(".btn"));
+      else if (where === "dock") R.setFocus($("lib-play"));
    }
 
    function play() {
@@ -873,7 +1071,7 @@
    function updateCovers(onlyMissing) {
       if (updating) return;
       var c = lib.c;
-      var todo = lib.items.filter(function (it) { return !onlyMissing || !it.meta.cv; });
+      var todo = lib.all.filter(function (it) { return !onlyMissing || !it.meta.cv; });
       if (!todo.length) { R.loading("Todas as capas já foram baixadas.", 1); setTimeout(function () { R.loading(null); }, 1200); return; }
       updating = true;
       var meta = metaMem[c.id];
@@ -908,7 +1106,9 @@
          return saveMeta(c);
       }).then(function () {
          updating = false;
-         lib.items.sort(function (a, b) { return a.title.localeCompare(b.title); });
+         lib.all.sort(function (a, b) { return a.title.localeCompare(b.title); });
+         var cur = lib.items[lib.sel];
+         applyFilter(cur && cur.file.name);
          var msg = "Pronto: " + stats.ok + " identificados, " + stats.cover + " capas, " + stats.unk + " sem identificação.";
          if (stats.wfail > 0) msg += " · " + stats.wfail + " capas não gravadas no pendrive (" + String(stats.werr || "erro").slice(0, 120) + ")";
          R.loading(msg, 1);
@@ -1121,6 +1321,8 @@
    /* ------------------------------------------------------------------ */
 
    var K_CH_UP = 427, K_CH_DOWN = 428, K_REW = 412, K_FF = 417;
+   /* launcher-only codes sent by app.js for gamepad L2 / R2 / Share */
+   var K_PREV_SYS = 90001, K_NEXT_SYS = 90002, K_FAV = 90003;
 
    function handleKey(screen, e, focused, inInput) {
       var K = R.KEY;
@@ -1129,18 +1331,26 @@
          if (code === K.YELLOW) { openSearch(); return true; }
          if (code === K.BLUE) { updateCovers(false); return true; }
          if (code === K.GREEN) { openIdentify(); return true; }
+         if (code === K_FAV) { toggleFav(); return true; }
+         if (code === K_PREV_SYS || code === K_NEXT_SYS) { cycleConsole(code === K_NEXT_SYS ? 1 : -1); return true; }
          if (code === K_CH_UP || code === K_FF) { move(10); return true; }
          if (code === K_CH_DOWN || code === K_REW) { move(-10); return true; }
+         if (code === K.BACK || code === R.KEY.ESC) {
+            if (lib.focus === "flow") openSetup(); else setLibFocus("flow");
+            return true;
+         }
          if (lib.focus === "flow") {
             if (code === K.LEFT) { move(-1); return true; }
             if (code === K.RIGHT) { move(1); return true; }
             if (code === K.ENTER) { play(); return true; }
-            if (code === K.DOWN) { lib.focus = "bar"; $("coverflow").classList.remove("active"); R.setFocus($("lib-play")); return true; }
-            if (code === K.UP) return true;
-            return false; /* BACK -> launcher */
+            if (code === K.DOWN) { setLibFocus("dock"); return true; }
+            if (code === K.UP) { setLibFocus("top"); return true; }
+            return false;
          }
-         /* button bar */
-         if (code === K.UP) { setLibFocus("flow"); return true; }
+         /* top bar / dock: left/right/enter use the normal focus navigation */
+         if (code === K.DOWN && lib.focus === "top") { setLibFocus("flow"); return true; }
+         if (code === K.UP && lib.focus === "dock") { setLibFocus("flow"); return true; }
+         if (code === K.UP || code === K.DOWN) return true;
          return false;
       }
       if (screen === "screen-pick") {
@@ -1179,17 +1389,29 @@
       clock();
       setInterval(clock, 15000);
       $("btn-allcores").onclick = function () { R.showScreen("screen-cores"); };
-      $("lib-play").onclick = play;
-      $("lib-search").onclick = openSearch;
-      $("lib-update").onclick = function () { updateCovers(false); };
-      $("lib-fix").onclick = openIdentify;
-      $("lib-core").onclick = openCoreChoice;
-      $("lib-folder").onclick = function () { pickFolder(lib.c, false); };
+      var dock = [["lib-play", "play", "Jogar", play], ["lib-fav", "star", "Favorito", toggleFav], ["lib-cover", "image", "Trocar capa", openCoverChoice],
+         ["lib-update", "refresh", "Atualizar capas", function () { updateCovers(false); }], ["lib-fix", "edit", "Identificar", openIdentify],
+         ["lib-core", "pad", "Emulador", openCoreChoice], ["lib-folder", "folder", "Pasta", function () { if (lib.c) pickFolder(lib.c, false); }]];
+      dock.forEach(function (d) {
+         $(d[0]).innerHTML = icon(d[1]) + "<span>" + d[2] + "</span>";
+         $(d[0]).onclick = function () { if (lib.c || d[0] === "lib-folder") d[3](); };
+      });
+      $("lib-setup").innerHTML = icon("gear");
+      $("lib-setup").onclick = openSetup;
+      $("lib-exit").innerHTML = icon("power");
+      $("lib-exit").onclick = R.exitApp;
+      $("tb-search").innerHTML = icon("search");
+      $("tb-search").onclick = function () { if (lib.c) openSearch(); };
+      $("tb-fav").innerHTML = icon("star");
+      $("tb-fav").onclick = toggleFavOnly;
+      $("tb-all").innerHTML = icon("grid");
+      $("tb-all").onclick = function () { R.showScreen("screen-home"); };
       $("coverflow").onclick = function () { setLibFocus("flow"); };
    }
 
    window.RAPlusUI = {
       init: init,
+      start: start,
       handleKey: handleKey,
       /* exposed for tests */
       _t: { parseDat: parseDat, fuzzy: fuzzy, prepareFuzzy: prepareFuzzy, norm: norm, crc32: crc32, zipMain: zipMain,

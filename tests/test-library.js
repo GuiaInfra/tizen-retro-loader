@@ -94,6 +94,8 @@ w.eval(fs.readFileSync(path.join(APP, "cores.js"), "utf8"));
 w.eval(fs.readFileSync(path.join(APP, "library.js"), "utf8"));
 let appJs = fs.readFileSync(path.join(APP, "app.js"), "utf8");
 appJs = appJs.replace("function initPhoneLink() {", "function initPhoneLink() { return;");
+setNode("removable_sda1/retroarchplus/covers/arcade/mslug.png", fs.readFileSync(path.join(FIX, "cover.png")));
+setNode("removable_sda1/retroarchplus/library/arcade.json", Buffer.from(JSON.stringify({ files: { "mslug.zip": { t: "Metal Slug - Super Vehicle-001", st: "ok", sys: "FBNeo - Arcade Games", cv: "retroarchplus/covers/arcade/mslug.png" } } })));
 w.eval(appJs);
 
 // downloads served from fixtures
@@ -143,15 +145,48 @@ const loadingOn = () => $("loading").classList.contains("active");
   check("FBNeo short name mslug", fbn.names[fbn.short["mslug"]] === "Metal Slug - Super Vehicle-001", fbn.names[fbn.short["mslug"]]);
   check("thumb name sanitizing", T.thumbName('A: B/C "x"') === "A_ B_C _x_");
 
-  // ---- home ----
-  check("home screen active", active() === "screen-home");
+  // ---- main screen: library of the Arcade (first start) ----
+  await until(() => active() === "screen-library" && T.lib.c && !loadingOn());
+  check("starts on the Arcade library", active() === "screen-library" && T.lib.c.id === "arcade", T.lib.c && T.lib.c.id);
+  const tabs = [...w.document.querySelectorAll("#sys-tabs .tab")].map(t => t.getAttribute("data-id"));
+  check("top bar lists consoles found on the USB drive", tabs.includes("sms") && tabs.includes("arcade") && tabs.length === 2, tabs);
+  check("tab icon from retroarch-assets", w.document.querySelector("#sys-tabs .tab img").src.includes("retroarch-assets"));
+  check("clock shown", /\d\d:\d\d/.test($("big-clock").textContent), $("big-clock").textContent);
+  check("arcade library", T.lib.items.length === 2, T.lib.items.map(i => i.file.name));
+  check("PC-prepared cover path resolved", T.metaMem.arcade.files["mslug.zip"].cv === "removable_sda1/retroarchplus/covers/arcade/mslug.png", T.metaMem.arcade.files["mslug.zip"].cv);
+  await wait(300);
+  check("PC-prepared cover shown", [...w.document.querySelectorAll(".cf-item img")].some(i => /^blob:/.test(i.src)));
   const channels = [...w.document.querySelectorAll(".tile.channel")];
-  check("console channels built", channels.length >= 18, channels.length);
-  check("channel icon from retroarch-assets", channels[0].querySelector("img").src.includes("retroarch-assets"));
+  check("all-consoles grid still built", channels.length >= 18, channels.length);
 
-  // ---- open Master System (auto folder roms/sms) ----
-  channels.find(c => c.textContent.includes("Master System")).click();
-  await until(() => active() === "screen-library" && !loadingOn());
+  // ---- favourites ----
+  T.lib.sel = T.lib.items.findIndex(i => i.file.name === "mslug.zip");
+  key(90003);
+  check("Share marks favourite", T.metaMem.arcade.files["mslug.zip"].fav === true && w.document.querySelector(".cf-item.center.fav"));
+  await wait(50);
+  check("favourite saved on USB", JSON.parse(getNode("removable_sda1/retroarchplus/library/arcade.json").toString()).files["mslug.zip"].fav === true);
+  $("tb-fav").click();
+  check("favourites filter", T.lib.favOnly && T.lib.items.length === 1 && T.lib.items[0].file.name === "mslug.zip", T.lib.items.map(i => i.file.name));
+  $("tb-fav").click();
+  check("filter off shows all", !T.lib.favOnly && T.lib.items.length === 2);
+
+  // ---- change cover ----
+  $("lib-cover").click();
+  check("cover choice lists box/title/snap", [...$("pick-list").querySelectorAll(".item")].length === 4, $("pick-list").textContent);
+  key(10009);
+  check("BACK from cover choice -> library", active() === "screen-library", active());
+
+  // ---- setup on BACK ----
+  T.lib.focus = "flow";
+  key(10009);
+  check("BACK on the cover flow opens setup", active() === "screen-pick" && $("pick-title").textContent === "Configurações");
+  check("setup focuses first option (not the hidden search box)", w.document.querySelector(".focused") && w.document.querySelector(".focused").classList.contains("item"));
+  key(10009);
+  check("BACK from setup -> library", active() === "screen-library", active());
+
+  // ---- R2: next console = Master System (auto folder roms/sms) ----
+  key(90002);
+  await until(() => T.lib.c && T.lib.c.id === "sms" && !loadingOn());
   check("library opened via auto folder", active() === "screen-library" && T.lib.folder === "removable_sda1/roms/sms", T.lib.folder);
   check("only ROM files listed", T.lib.items.length === 4, T.lib.items.map(i => i.file.name));
   check("cover flow rendered", w.document.querySelectorAll(".cf-item").length === 4);
@@ -210,18 +245,11 @@ const loadingOn = () => $("loading").classList.contains("active");
   opts[1].click();
   check("emulator switched to Genesis Plus GX", /Genesis Plus GX/.test($("lib-core").textContent), $("lib-core").textContent);
 
-  // ---- BACK to home, then Arcade ----
-  key(10009);
-  check("BACK returns home", active() === "screen-home", active());
-  // capa preparada no PC (tools/preparar-pendrive): caminho relativo à raiz do pendrive
-  setNode("removable_sda1/retroarchplus/covers/arcade/mslug.png", fs.readFileSync(path.join(FIX, "cover.png")));
-  setNode("removable_sda1/retroarchplus/library/arcade.json", Buffer.from(JSON.stringify({ files: { "mslug.zip": { t: "Metal Slug - Super Vehicle-001", st: "ok", sys: "FBNeo - Arcade Games", cv: "retroarchplus/covers/arcade/mslug.png" } } })));
-  [...w.document.querySelectorAll(".tile.channel")].find(c => c.querySelector(".ch-name").textContent === "Arcade").click();
-  await until(() => active() === "screen-library" && !loadingOn());
-  check("arcade library", T.lib.items.length === 2, T.lib.items.map(i => i.file.name));
-  check("PC-prepared cover path resolved", T.metaMem.arcade.files["mslug.zip"].cv === "removable_sda1/retroarchplus/covers/arcade/mslug.png", T.metaMem.arcade.files["mslug.zip"].cv);
-  await wait(300);
-  check("PC-prepared cover shown", [...w.document.querySelectorAll(".cf-item img")].some(i => /^blob:/.test(i.src)));
+  // ---- back to the Arcade by its tab ----
+  T.lib.focus = "flow";
+  w.document.querySelector('#sys-tabs .tab[data-id="arcade"]').click();
+  await until(() => T.lib.c.id === "arcade" && !loadingOn());
+  check("tab switches console", T.lib.c.id === "arcade");
   key(406);
   await until(() => !loadingOn(), 15000); await wait(2700);
   const am = T.metaMem.arcade.files;
@@ -235,12 +263,11 @@ const loadingOn = () => $("loading").classList.contains("active");
   check("arcade rename blocked", ![...$("pick-list").querySelectorAll(".item")].some(b => /Renomear/.test(b.textContent)));
   [...$("pick-list").querySelectorAll(".item")].pop().click();
   check("back to arcade library", active() === "screen-library");
-  key(10009);
-  check("history clean: BACK -> home", active() === "screen-home", active());
+  check("history clean: library is the root", (() => { key(10009); const ok = $("pick-title").textContent === "Configurações"; key(10009); return ok && active() === "screen-library"; })());
 
   // ---- cover write failure: cover must still show, with a warning ----
-  [...w.document.querySelectorAll(".tile.channel")].find(c => c.textContent.includes("Master System")).click();
-  await until(() => active() === "screen-library" && !loadingOn());
+  key(90002);
+  await until(() => T.lib.c.id === "sms" && !loadingOn());
   const smsMeta = T.metaMem.sms.files;
   Object.keys(smsMeta).forEach(k => { delete smsMeta[k].cv; delete smsMeta[k].cu; });
   T.lib.items.forEach(i => { delete i.meta.cv; delete i.meta.cu; });
@@ -262,9 +289,10 @@ const loadingOn = () => $("loading").classList.contains("active");
   const imgs = [...w.document.querySelectorAll(".cf-item img")].map(i => i.src);
   check("cover shown without reopening", imgs.some(s => /^blob:/.test(s)), imgs);
   } finally { tizen.filesystem.openFile = origOpen; }
-  key(10009);
 
-  // ---- channel with no folder -> folder picker ----
+  // ---- all consoles grid -> channel with no folder -> folder picker ----
+  $("tb-all").click();
+  check("grid button opens all consoles", active() === "screen-home", active());
   [...w.document.querySelectorAll(".tile.channel")].find(c => c.textContent.includes("Mega Drive")).click();
   await until(() => active() === "screen-pick");
   check("no folder -> folder picker", /Pasta dos jogos/.test($("pick-title").textContent));

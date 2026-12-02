@@ -3,6 +3,10 @@
 Jogos retrô na TV Samsung (Tizen 6.5+, 2022 ou mais nova) com RetroArch, biblioteca em
 cover flow por console, capas automáticas, BIOS do pendrive e correção do controle.
 
+**Baixar:** [TizenRetroLoader-{V}.wgt](https://github.com/GuiaInfra/tizen-retro-loader/releases/download/v{V}/TizenRetroLoader-{V}.wgt) (app da TV) ·
+[RetroLoaderPrep-{V}.zip](https://github.com/GuiaInfra/tizen-retro-loader/releases/download/v{V}/RetroLoaderPrep-{V}.zip) (opcional, PC).
+Os mesmos arquivos estão em **Assets**, no fim desta página.
+
 Este Release tem dois arquivos:
 
 | Arquivo | Para quê |
@@ -69,8 +73,12 @@ Detalhes em `tools/preparar-pendrive/LEIAME.md`.
 
 ### Novidades
 
-- Capas preparadas no PC aparecem direto na TV.
-- Correção: "Atualizar capas" no PlayStation falhava com alguns nomes da base de dados.
-- Correção de testes no Windows.
+- Nova tela principal inspirada no USB Loader GX: barra de consoles no topo, capas em arco,
+  relógio, barra inferior com Configurações, Favorito, Trocar capa, Atualizar capas,
+  Identificar, Emulador, Pasta e Sair. Abre no último console usado (Arcade na primeira vez).
+- Favoritos (★ ou botão Share no menu) com filtro só de favoritos.
+- Trocar capa: caixa do jogo, tela de título ou imagem do jogo.
+- Configurações (botão Voltar): FPS, atalhos, todos os consoles, restaurar padrão, sair para a TV.
+- DualSense no menu: L2/R2 trocam de console, Share marca favorito.
 
 Use só jogos e BIOS que você possui. Este projeto não distribui jogos, BIOS nem núcleos.

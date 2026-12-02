@@ -180,7 +180,8 @@
    }
 
    function focusables() {
-      return [].slice.call($(currentScreen).querySelectorAll(".btn, .item, .tile, input.focusable"));
+      return [].slice.call($(currentScreen).querySelectorAll(".btn, .item, .tile, input.focusable"))
+         .filter(function (el) { return el.style.display !== "none"; });   /* e.g. hidden search box */
    }
 
    function setFocus(el) {
@@ -261,9 +262,10 @@
             var p = pads[i];
             if (!p) continue;
             /* [plus] L1/R1 = page (like CH -/+), Square = yellow, Triangle =
-               blue, Options = green: used by the game library */
+               blue, Options = green, L2/R2 = previous/next console, Share =
+               favourite: used by the game library */
             var map = { 12: KEY.UP, 13: KEY.DOWN, 14: KEY.LEFT, 15: KEY.RIGHT, 0: KEY.ENTER, 1: KEY.BACK,
-               4: 428, 5: 427, 2: KEY.YELLOW, 3: KEY.BLUE, 9: KEY.GREEN };
+               4: 428, 5: 427, 2: KEY.YELLOW, 3: KEY.BLUE, 9: KEY.GREEN, 6: 90001, 7: 90002, 8: 90003 };
             var ax = p.axes || [];
             var btn = function (n) { return !!(p.buttons[n] && p.buttons[n].pressed); };
             var state = {
@@ -271,7 +273,7 @@
                13: btn(13) || ax[1] > 0.6,
                14: btn(14) || ax[0] < -0.6,
                15: btn(15) || ax[0] > 0.6,
-               0: btn(0), 1: btn(1), 2: btn(2), 3: btn(3), 4: btn(4), 5: btn(5), 9: btn(9)
+               0: btn(0), 1: btn(1), 2: btn(2), 3: btn(3), 4: btn(4), 5: btn(5), 6: btn(6), 7: btn(7), 8: btn(8), 9: btn(9)
             };
             Object.keys(map).forEach(function (b) {
                var id = i + ":" + b;
@@ -1089,6 +1091,13 @@
       usbAvailable: usbAvailable, listUsb: listUsb, readUsbBytes: readUsbBytes,
       isPlaying: function () { return playing; },
       openSource: function (core) { openSource(core); },
+      exitApp: exitApp,
+      resetSettings: resetSettings,
+      fps: function (on) {
+         if (on === undefined) return fpsEnabled();
+         try { localStorage.setItem("ra_plus_fps", on ? "1" : "0"); } catch (e) { /* ignore */ }
+         return on;
+      },
       playUsbFile: function (core, file, folder) { selectedCore = core; readUsbFile(file, folder); }
    };
 
@@ -1097,7 +1106,10 @@
       try { RAPlusUI.init(); } catch (e) { log("library init failed", e); }
    }
    initPhoneLink();
-   showScreen("screen-home", false);
+   /* [plus] main screen: game library of the last console (Arcade the first time) */
+   if (window.RAPlusUI && RAPlusUI.start) {
+      try { RAPlusUI.start(); } catch (e) { log("library start failed", e); showScreen("screen-home", false); }
+   } else showScreen("screen-home", false);
 
    /* A core switch from RetroArch's own menu reloads the page into it. */
    var bootCore = null;
