@@ -7,7 +7,7 @@ próximos passos ficam em `PENDENCIAS.md`, atualizado no fim de cada etapa.
 ## O que é
 App web (.wgt) para TV Samsung Tizen que roda RetroArch (WebAssembly) com
 biblioteca em cover flow. Fork de `Sype0/retroarch-tizen` (v0.3.2, RetroArch 1.22.2).
-Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.4.0**.
+Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.4.1**.
 
 ## Ambiente do usuário
 - TV **QN50Q60DAGXZD** (Q60D 2024), **Tizen 9.0 / Chromium 120**, 1 GB livre.
@@ -25,7 +25,12 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
   override cfg (system/saves/states/fps), API `window.RAPlus`.
 - `app/library.js` — canais de console, cover flow, Atualizar capas (DAT libretro-database:
   CRC/nome/fuzzy), Identificar/renomear, busca, pasta e emulador por console.
-  Dados no pendrive: `/retroarchplus/{covers,db,library}`.
+  Dados no pendrive: `/retroarchplus/{covers,db,library}`. `cv` relativo (`retroarchplus/...`)
+  é resolvido para a raiz do pendrive ao carregar (capas preparadas no PC).
+- `tools/preparar-pendrive/` — Node + 7-Zip no Windows: organiza a pasta de jogos do PC
+  (roms/<console>, bios/, capas, library e db no formato do app) para copiar ao pendrive.
+  Vigia `<pasta>/_entrada` por tarefa agendada (`instalar-tarefa.ps1`). Teste:
+  `node tests/test-preparar.mjs` (precisa do `7z` no PATH).
 - `tizen/config.xml` — privilégios (inclui filesystem.write).
 - `tests/` — jsdom com filesystem Tizen simulado. O jsdom fica fora do projeto, em
   `D:\Ferramentas\node-tests` (instalar lá: `npm install jsdom`). Rodar os testes:
