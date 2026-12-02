@@ -21,6 +21,11 @@
    var OVERRIDE_CFG = "/tmp/tizen-plus.cfg";
    var BIOS_DIRS = ["bios", "system"];
    var BIOS_MAX_BYTES = 64 * 1024 * 1024;
+   /* [plus] Game files from the USB drive above this size are read on demand
+      (usbfs.js) instead of being copied into memory: big CD images closed the
+      app or restarted the TV. They live in a plain in-memory dir of the core. */
+   var USB_STREAM_MIN = 16 * 1024 * 1024;
+   var CONTENT_DIR = "/content";
 
    /* Inside the .wgt (file://) and inside TizenBrew (served by its local
       proxy on 127.0.0.1) the big files come from GitHub Pages. */
@@ -564,13 +569,19 @@
 
          var content = "--menu";
          if (pendingRom) {
+            /* streamed files can't live in the BrowserFS mount: the whole game
+               (and the BIOS zips meant for the ROM dir) goes to CONTENT_DIR */
+            var streamed = pendingRom.files.some(function (f) { return f.usb; });
+            var romDir = streamed ? CONTENT_DIR : ROM_DIR;
             pendingRom.files.forEach(function (f) {
                (f.dirs || [ROM_DIR]).forEach(function (d) {
+                  if (d === ROM_DIR) d = romDir;
                   mkdirp(FS, d);
-                  FS.writeFile(d + "/" + f.name, f.data);
+                  if (f.usb) RAUsbFS.create(FS, d, f.name, f.usb.size, RAUsbFS.tizenReader(f.usb.path), mod.ERRNO_CODES);
+                  else FS.writeFile(d + "/" + f.name, f.data);
                });
             });
-            content = ROM_DIR + "/" + pendingRom.main;
+            content = romDir + "/" + pendingRom.main;
             pendingRom = null;
          }
 
@@ -687,8 +698,8 @@
    }
 
    /* extras: [{ name, data, dirs }] - BIOS files and multi-file companions */
-   function playRom(name, data, extras) {
-      var files = [{ name: name, data: data }].concat(extras || []);
+   function playRom(name, data, extras, usb) {
+      var files = [{ name: name, data: data, usb: usb || null }].concat(extras || []);
       pendingRom = { main: name, files: files };
       startCore(selectedCore);
    }
@@ -849,11 +860,18 @@
       }).then(function () { return out; });
    }
 
+   /* big, non-text game files are read on demand from the drive */
+   function streamable(f) {
+      return f.fileSize >= USB_STREAM_MIN && !isTextList(f.name) && window.RAUsbFS &&
+         hasTizen && tizen.filesystem && typeof tizen.filesystem.openFile === "function";
+   }
+
    function readUsbFile(f, folder) {
       loading("Reading " + f.name + "…", null);
       var root = (folder || "").split("/")[0] || folder;
       var extras = [];
-      readUsbBytes(f).then(function (data) {
+      var mainUsb = streamable(f) ? { path: f.fullPath, size: f.fileSize } : null;
+      (mainUsb ? Promise.resolve(new Uint8Array(0)) : readUsbBytes(f)).then(function (data) {
          return listUsb(folder).then(function (siblings) {
             var sibNames = siblings.map(function (s) { return s.name; });
             var names = companionNames(f.name, data, sibNames);
@@ -863,6 +881,10 @@
                var n = names[i];
                var sf = siblings.filter(function (s) { return s.name === n; })[0];
                if (!sf) return next(i + 1);
+               if (streamable(sf)) {
+                  extras.push({ name: n, usb: { path: sf.fullPath, size: sf.fileSize } });
+                  return next(i + 1);
+               }
                loading("Reading " + n + "…", null);
                return readUsbBytes(sf).then(function (d) {
                   extras.push({ name: n, data: d });
@@ -878,7 +900,7 @@
          }).then(function () {
             return collectUsbBios(root);
          }).then(function (bios) {
-            playRom(f.name, data, extras.concat(bios));
+            playRom(f.name, data, extras.concat(bios), mainUsb);
          });
       }).catch(function (e) { fail("Could not read file", e); });
    }

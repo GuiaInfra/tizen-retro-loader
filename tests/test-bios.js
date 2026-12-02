@@ -23,7 +23,8 @@ const tree = {
     "roms": {
       "psx": { "Game.cue": 'FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\nFILE "Game (Track 2).bin" BINARY\n', "Game (Track 1).bin": 3000, "Game (Track 2).bin": 2000, "Other.bin": 5 },
       "multi": { "Disc.m3u": "D1.cue\nD2.cue\n", "D1.cue": 'FILE "d1.bin" BINARY', "D2.cue": 'FILE "d2.bin" BINARY', "d1.bin": 7, "d2.bin": 8 },
-      "neogeo": { "mslug.zip": 900 }
+      "neogeo": { "mslug.zip": 900 },
+      "big": { "Big.cue": 'FILE "Big.bin" BINARY\n  TRACK 01 MODE2/2352\n', "Big.bin": 20 * 1024 * 1024 }
     }
   }
 };
@@ -60,6 +61,7 @@ w.alert = () => {}; w.HTMLElement.prototype.scrollIntoView = function(){};
 w.requestAnimationFrame = () => {};
 w.TextDecoder = TextDecoder;
 w.eval(fs.readFileSync(path.join(APP, "cores.js"), "utf8"));
+w.eval(fs.readFileSync(path.join(APP, "usbfs.js"), "utf8"));
 w.eval("window.qrcode = function(){return {addData(){},make(){},createSvgTag(){return ''}}};");
 w.eval("window.BrowserFS = {}; window.__raEarlyErrors=[]; window.raShowError=function(m){document.getElementById('errors').textContent+=m+'\\n';};");
 w.eval(appJs);
@@ -76,7 +78,7 @@ function clickItem(text) {
 const wait = ms => new Promise(r => setTimeout(r, ms));
 function summary() {
   const c = w.__captured; w.__captured = null;
-  return { core: w.__core.id, main: c.main, files: c.files.map(f => `${f.name} (${f.data.length}B) -> ${(f.dirs || ["ROM_DIR"]).map(d => d.replace("/home/web_user/retroarch", "")).join(", ")}`) };
+  return { core: w.__core.id, main: c.main, files: c.files.map(f => `${f.name} (${f.usb ? "USB " + f.usb.size : f.data.length}B) -> ${(f.dirs || ["ROM_DIR"]).map(d => d.replace("/home/web_user/retroarch", "")).join(", ")}`) };
 }
 
 (async () => {
@@ -92,6 +94,17 @@ function summary() {
   clickTile("Arcade (Neo Geo)"); clickItem("Load ROM from USB drive"); await wait(50);
   clickItem("roms"); await wait(50); clickItem("neogeo"); await wait(50); clickItem("mslug.zip"); await wait(400);
   console.log(JSON.stringify(summary(), null, 1));
+  // CD grande: a faixa de 20 MB é lida do pendrive sob demanda, não copiada para a memória
+  clickTile("PlayStation"); clickItem("Load ROM from USB drive"); await wait(50);
+  clickItem("roms"); await wait(50); clickItem("big"); await wait(50); clickItem("Big.cue"); await wait(400);
+  const big = w.__captured; w.__captured = null;
+  const bin = big.files.find(f => f.name === "Big.bin");
+  console.log("big:", JSON.stringify(big.files.map(f => [f.name, f.usb || (f.data && f.data.length)])));
+  if (!bin || !bin.usb || bin.usb.size !== 20 * 1024 * 1024 || bin.usb.path !== "removable_sda1/roms/big/Big.bin" || bin.data)
+    throw new Error("Big.bin should be streamed from USB");
+  if (big.files.find(f => f.name === "Big.cue").usb) throw new Error("the .cue should be read normally");
+  console.log("PASS big CD streamed from USB");
   const errs = w.document.getElementById("errors").textContent;
   console.log("errors box:", JSON.stringify(errs));
+  if (errs.trim()) process.exit(1);
 })().catch(e => { console.error("TEST FAILED", e); process.exit(1); });
