@@ -52,6 +52,8 @@ const BIOS_SECTIONS = {
    "NEC - PC Engine - TurboGrafx 16 - SuperGrafx": null,
    "Nintendo - Game Boy Advance": null,
    "Atari - Lynx": null,
+   "Nintendo - Famicom Disk System": ["disksys.rom"],   /* FCEUmm / Nestopia (.fds) */
+   "Nintendo - Satellaview": ["bs-x.bin"],             /* Snes9x (.bs) */
 };
 
 /* ------------------------------------------------------------------ */
@@ -333,7 +335,12 @@ async function processRoot(o) {
    }
    waiting = 0;
    walk(o.dest, []);
-   if (!inputs.length) { log.add("INFO", "Nada novo para processar."); ops.empty = true; return ops; }
+   if (!inputs.length) {
+      await reconcile();
+      log.add("INFO", "Nada novo para processar.");
+      ops.empty = !ops.placed.length;
+      return ops;
+   }
 
    /* item: { p, parts, original, archive? } — archive: o pacote de onde saiu (vai para a Lixeira se tudo der certo) */
    const archives = new Map();   /* p -> { ok: bool, parts } */
@@ -520,10 +527,12 @@ async function processRoot(o) {
          }
       }
       const hint = hintOf(it.parts.slice(0, -1));
-      /* BIOS do 32X: o PicoDrive da libretro não usa (BIOS interna) */
-      if (hint && hint.id === "32x" && /bios/i.test(it.parts.join("/")) && size <= 4096) {
-         log.add("BIOS", it.parts.join("/") + " — BIOS do 32X não é usada pelo PicoDrive (libretro): Lixeira");
-         if (it.original) trashOriginal(it, "BIOS 32X não usada"); return;
+      /* veio de pasta/pacote de BIOS e não é uma BIOS que os emuladores do app usam */
+      const biosCtx = /bios/i.test(it.parts.join("/"));
+      if (biosCtx && !(hint && hint.disc && e === "cue")) {
+         const crc0 = romExts.has(e) ? await romCrc(it.p) : null;
+         const isGame = crc0 && L.CONSOLES.some(c => !c.arcade && c.ext.includes(e) && dbs[(c.bySubExt && c.bySubExt[e]) || c.sys] && dbs[(c.bySubExt && c.bySubExt[e]) || c.sys].byCrc[crc0]);
+         if (!isGame) return toIncompat(it, "BIOS que nenhum emulador do app usa (ex.: 32X no PicoDrive, Intellivision, Coleco)");
       }
       if (hint && hint.id === "psx" && e === "bin" && size === 524288) return toIncompat(it, "BIOS de PS1 fora da System.dat (o PCSX ReARMed não usa)");
       if (e === "cue") return processCue(it, siblings);
@@ -569,6 +578,32 @@ async function processRoot(o) {
       ops.placed.push({ c, name: path.basename(t), title, sys });
    }
 
+   /* jogo já em roms/<console> sem registro na biblioteca (ex.: rodada interrompida) */
+   async function reconcile() {
+      for (const c of L.CONSOLES) {
+         const dir = path.join(o.dest, "roms", c.id);
+         if (!fs.existsSync(dir)) continue;
+         const mp = path.join(o.dest, DATA_DIR, "library", c.id + ".json");
+         let known = {};
+         try { known = JSON.parse(fs.readFileSync(mp, "utf8")).files || {}; } catch (e) { /* vazio */ }
+         const files = [];
+         (function w(d, depth) { for (const x of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, x.name); if (x.isDirectory() && depth < 1) w(p, depth + 1); else if (x.isFile()) files.push(p); } })(dir, 0);
+         for (const p of files) {
+            const name = path.basename(p), e = extOf(name);
+            if (known[name] || ops.placed.some(x => x.c === c && x.name === name)) continue;
+            if (c.disc ? !["cue", "m3u", "chd", "pbp", "iso"].includes(e) : !(c.ext.includes(e) || (c.arcade && e === "zip"))) continue;
+            let title = null;
+            const sys = (c.bySubExt && c.bySubExt[e]) || c.sys;
+            const db = sys ? await loadDb(c, sys, o) : null;
+            if (c.arcade) { const g = arcadeShort[lower(baseOf(name))]; title = g ? g.name : null; }
+            else if (db && !c.disc) { const h = db.byCrc[await romCrc(p)]; title = h ? h.game.name : titleByName(db, name); }
+            else if (db) title = titleByName(db, name);
+            ops.placed.push({ c, name, title, sys });
+            log.add("BIBLIOTECA", c.id + "/" + name + (title ? " (" + title + ")" : " (sem identificação)") + ": incluído na biblioteca");
+         }
+      }
+   }
+
    async function runItems(items) {
       /* .cue primeiro em cada pasta, para reservar as faixas .bin */
       const order = items.slice().sort((a, b) => (extOf(a.p) === "cue" ? 0 : 1) - (extOf(b.p) === "cue" ? 0 : 1));
@@ -582,12 +617,17 @@ async function processRoot(o) {
    }
 
    await runItems(queue);
+   await reconcile();
 
    /* pacotes totalmente aproveitados -> Lixeira */
    for (const [p, a] of archives) {
       if (!a.it.original) continue;
       if (a.ok) { trashOriginal(a.it, "pacote já extraído e validado"); log.add("LIXEIRA", a.it.parts.join("/") + " (extraído e validado)"); }
-      else log.aviso(a.it.parts.join("/") + ": parte do conteúdo foi para _revisar, o pacote original foi mantido");
+      else {
+         log.aviso(a.it.parts.join("/") + ": parte do conteúdo não foi decidida; o pacote original foi para _revisar");
+         const t = path.join(o.dest, "_revisar", ...a.it.parts);
+         await ops.move(a.it.p, (await ops.freeTarget(t, "?")) || t, "?");
+      }
    }
    if (!o.simular) await fsp.rm(tmpRoot, { recursive: true, force: true });
    else fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -706,10 +746,16 @@ async function runOnce(o) {
    log.lines = []; for (const k in log.n) log.n[k] = 0;
    const t0 = Date.now();
    log.add("INFO", (o.simular ? "SIMULAÇÃO (nada será alterado): " : "Preparando: ") + o.dest);
-   const ops = await processRoot(o);
-   await writeLibrary(o, ops);
-   if (!o.simular) fs.mkdirSync(path.join(o.dest, INBOX), { recursive: true });
-   await emptyTrash(o, ops);
+   let ops = { empty: false };
+   try {
+      ops = await processRoot(o);
+      await writeLibrary(o, ops);
+      if (!o.simular) fs.mkdirSync(path.join(o.dest, INBOX), { recursive: true });
+      await emptyTrash(o, ops);
+   } catch (err) {
+      log.add("ERRO", (err && err.stack) || String(err));
+      log.n.aviso++;
+   }
    const n = log.n;
    const resumo = [
       "", "RESUMO (" + Math.round((Date.now() - t0) / 1000) + " s)",
