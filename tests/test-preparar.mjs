@@ -40,8 +40,8 @@ fs.appendFileSync(path.join(dats, "Sega - Master System - Mark III.dat"), `\ngam
 const t1 = bytes(4096, 1), t2 = bytes(2048, 2);
 fs.writeFileSync(path.join(dats, "Sony - PlayStation.dat"), `clrmamepro (\n\tname "Sony - PlayStation"\n)\n\ngame (\n\tname "Castle Test (USA)"\n\trom ( name "Castle Test (USA).cue" size 10 crc 00000000 )\n\trom ( name "Castle Test (USA) (Track 1).bin" size 4096 crc ${crcOf(t1)} )\n\trom ( name "Castle Test (USA) (Track 2).bin" size 2048 crc ${crcOf(t2)} )\n)\n\ngame (\n\tname "Constructor (Europe)"\n\trom ( name "Constructor (Europe).cue" size 10 crc 11111111 )\n)\n`);
 fs.writeFileSync(path.join(dats, "Sega - Mega-CD - Sega CD.dat"), `clrmamepro (\n\tname "Sega - Mega-CD - Sega CD"\n)\n\ngame (\n\tname "Sonic Test CD (USA)"\n\trom ( name "Sonic Test CD (USA).cue" size 10 crc 22222222 )\n\trom ( name "Sonic Test CD (USA).bin" size 3000 crc ${crcOf(bytes(3000, 21))} )\n)\n`);
-const biosA = bytes(1024, 3), biosB = bytes(1024, 4);
-fs.writeFileSync(path.join(dats, "System.dat"), `clrmamepro (\n\tname "System"\n)\ngame (\n\tname "System"\n\tcomment "Sony - PlayStation"\n\trom ( name scph1001.bin size 1024 crc ${crcOf(biosA)} md5 ${md5(biosA)} )\n\trom ( name scph5000.bin size 1024 crc ${crcOf(biosB)} md5 ${md5(biosB)} )\n)\n`);
+const biosA = bytes(1024, 3), biosB = bytes(1024, 4), fds = bytes(8192, 24);
+fs.writeFileSync(path.join(dats, "System.dat"), `clrmamepro (\n\tname "System"\n)\ngame (\n\tname "System"\n\tcomment "Sony - PlayStation"\n\trom ( name scph1001.bin size 1024 crc ${crcOf(biosA)} md5 ${md5(biosA)} )\n\trom ( name scph5000.bin size 1024 crc ${crcOf(biosB)} md5 ${md5(biosB)} )\n\tcomment "Nintendo - Famicom Disk System"\n\trom ( name disksys.rom size 8192 crc ${crcOf(fds)} md5 ${md5(fds)} )\n)\n`);
 
 // ---------- pasta de entrada ----------
 fs.mkdirSync(dest);
@@ -70,7 +70,9 @@ put("estranho.xyz", Buffer.from("?"));
 /* CD do Sega CD sem pista no nome: achado pelo CRC na DAT do Sega CD */
 const sc = bytes(3000, 21);
 pack("_entrada/Sonic.7z", { "sonic.cue": Buffer.from('FILE "sonic.bin" BINARY\r\n  TRACK 01 MODE1/2352\r\n'), "sonic.bin": sc });
-put("_entrada/sem-console.bin", bytes(900, 19));   /* .bin com CRC desconhecido e sem pista: indeciso */
+put("_entrada/sem-console.bin", bytes(900, 19));
+pack("_entrada/OpenEmu BIOS Pack.zip", { "DISKSYS.ROM": fds, "exec.bin": bytes(8192, 25) });   /* FDS útil + Intellivision */
+pack("_entrada/Misto.zip", { "x.bin": bytes(901, 26) });                                         /* indeciso dentro de pacote */   /* .bin com CRC desconhecido e sem pista: indeciso */
 
 // ---------- capas: só existe a do Kenseiden ----------
 const cover = fs.readFileSync(path.join(FIX, "cover.png"));
@@ -116,6 +118,9 @@ check("N64 duplicado vira um só", t.filter(f => f.startsWith("roms/n64/")).leng
 check("_entrada processada (gg)", has("roms/gg/qwzx.gg") && fs.readdirSync(path.join(dest, "_entrada")).length === 0);
 check("pacote 64DD incompatível: Lixeira", !t.some(f => /64-DD/.test(f)) && tree(dest + "_originais").includes("Nintendo 64-DD #ROMS.7z"));
 check("indeciso vai para _revisar", has("_revisar/_entrada/sem-console.bin"));
+check("BIOS do FDS validada e renomeada", has("bios/disksys.rom"));
+check("BIOS de sistema não suportado: Lixeira, pacote não fica na _entrada", !t.some(f => /exec\.bin|OpenEmu/.test(f)) && tree(dest + "_originais").includes("_entrada/OpenEmu BIOS Pack.zip"), tree(dest + "_originais").filter(f => /OpenEmu/.test(f)));
+check("pacote com item indeciso vai inteiro para _revisar", has("_revisar/_entrada/Misto.zip") && !has("_entrada/Misto.zip"));
 check("extensão sem console incompatível: Lixeira", !has("_revisar/estranho.xyz") && tree(dest + "_originais").includes("estranho.xyz"));
 check("capa do Kenseiden gravada", t.some(f => /^retroarchplus\/covers\/sms\/Kenseiden.*\.png$/.test(f)));
 const meta = JSON.parse(fs.readFileSync(path.join(dest, "retroarchplus/library/sms.json"), "utf8"));
@@ -134,7 +139,15 @@ const dl = await new Promise(res => { const p = spawn(process.execPath, [TOOL, d
 check("download em andamento e arquivo recente ficam na _entrada", dl.status === 0 && /AGUARDA/.test(dl.stdout) && fs.existsSync(path.join(dest, "_entrada/jogo.zip.crdownload")) && fs.existsSync(path.join(dest, "_entrada/recente.sms")));
 fs.rmSync(path.join(dest, "_entrada/jogo.zip.crdownload")); fs.rmSync(path.join(dest, "_entrada/recente.sms"));
 
-// ---------- 4) segunda execução: nada novo ----------
+// ---------- 4) jogo em roms/ fora da biblioteca é incluído ----------
+fs.copyFileSync(path.join(dest, "roms/sms/gaw.sms"), path.join(dest, "roms/sms/solto.sms"));
+const rec = await runAsync();
+const meta2 = JSON.parse(fs.readFileSync(path.join(dest, "retroarchplus/library/sms.json"), "utf8"));
+check("jogo solto em roms/ entra na biblioteca", rec.status === 0 && !!meta2.files["solto.sms"], rec.stdout.match(/BIBLIOTECA.*/)?.[0]);
+fs.rmSync(path.join(dest, "roms/sms/solto.sms")); delete meta2.files["solto.sms"];
+fs.writeFileSync(path.join(dest, "retroarchplus/library/sms.json"), JSON.stringify(meta2));
+
+// ---------- 5) segunda execução: nada novo ----------
 const again = await runAsync();
 check("segunda execução não mexe em nada", again.status === 0 && /Nada novo/.test(again.stdout) && JSON.stringify(tree(dest).filter(f => !/^relatorio/.test(f))) === JSON.stringify(t.filter(f => !/^relatorio/.test(f))));
 
