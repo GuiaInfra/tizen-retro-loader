@@ -405,9 +405,10 @@
    function prepareFuzzy(idx) {
       if (idx._norm) return;
       idx._norm = idx.names.map(norm);
-      idx._byNorm = {};
-      idx._byWord = {};
-      idx._byPre = {};
+      /* no prototype: game names like "Constructor" must not hit Object.prototype */
+      idx._byNorm = Object.create(null);
+      idx._byWord = Object.create(null);
+      idx._byPre = Object.create(null);
       idx._norm.forEach(function (n, i) {
          (idx._byNorm[n] = idx._byNorm[n] || []).push(i);
          n.split(" ").forEach(function (w) {
@@ -492,13 +493,20 @@
 
    function loadMeta(c) {
       if (metaMem[c.id]) return Promise.resolve(metaMem[c.id]);
-      return usbRoot().then(function (root) {
+      var root = null;
+      return usbRoot().then(function (r) {
+         root = r;
          if (!root) return null;
          return readUsbText(metaPath(root, c));
       }).then(function (t) {
          var m = null;
          try { m = t ? JSON.parse(t) : null; } catch (e) { m = null; }
          m = m || store("meta_" + c.id) || { files: {} };
+         /* covers prepared on a PC (tools/preparar-pendrive) are relative to the drive root */
+         if (root) for (var k in m.files) {
+            var f = m.files[k];
+            if (f && f.cv && f.cv.indexOf(DATA_DIR + "/") === 0) f.cv = root + "/" + f.cv;
+         }
          metaMem[c.id] = m;
          return m;
       });

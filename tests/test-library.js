@@ -213,9 +213,15 @@ const loadingOn = () => $("loading").classList.contains("active");
   // ---- BACK to home, then Arcade ----
   key(10009);
   check("BACK returns home", active() === "screen-home", active());
+  // capa preparada no PC (tools/preparar-pendrive): caminho relativo à raiz do pendrive
+  setNode("removable_sda1/retroarchplus/covers/arcade/mslug.png", fs.readFileSync(path.join(FIX, "cover.png")));
+  setNode("removable_sda1/retroarchplus/library/arcade.json", Buffer.from(JSON.stringify({ files: { "mslug.zip": { t: "Metal Slug - Super Vehicle-001", st: "ok", sys: "FBNeo - Arcade Games", cv: "retroarchplus/covers/arcade/mslug.png" } } })));
   [...w.document.querySelectorAll(".tile.channel")].find(c => c.querySelector(".ch-name").textContent === "Arcade").click();
   await until(() => active() === "screen-library" && !loadingOn());
   check("arcade library", T.lib.items.length === 2, T.lib.items.map(i => i.file.name));
+  check("PC-prepared cover path resolved", T.metaMem.arcade.files["mslug.zip"].cv === "removable_sda1/retroarchplus/covers/arcade/mslug.png", T.metaMem.arcade.files["mslug.zip"].cv);
+  await wait(300);
+  check("PC-prepared cover shown", [...w.document.querySelectorAll(".cf-item img")].some(i => /^blob:/.test(i.src)));
   key(406);
   await until(() => !loadingOn(), 15000); await wait(2700);
   const am = T.metaMem.arcade.files;
