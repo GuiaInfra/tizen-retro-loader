@@ -26,7 +26,10 @@ const tree = {
         "readme.txt": Buffer.from("x"),
       },
       "arcade": { "mslug.zip": rnd(900), "notagame.zip": rnd(10) },
+      "a2600": { "pitfall.a26": rnd(4096) },             // pasta criada pelo Retro Loader Prep (id)
     },
+    "System Volume Information": { "IndexerVolumeGuid": rnd(16) },
+    "$RECYCLE.BIN": { "x.sms": rnd(10) },
     "bios": { "neogeo.zip": rnd(100) },
   },
 };
@@ -149,7 +152,7 @@ const loadingOn = () => $("loading").classList.contains("active");
   await until(() => active() === "screen-library" && T.lib.c && !loadingOn());
   check("starts on the Arcade library", active() === "screen-library" && T.lib.c.id === "arcade", T.lib.c && T.lib.c.id);
   const tabs = [...w.document.querySelectorAll("#sys-tabs .tab")].map(t => t.getAttribute("data-id"));
-  check("top bar lists consoles found on the USB drive", tabs.includes("sms") && tabs.includes("arcade") && tabs.length === 2, tabs);
+  check("top bar lists consoles found on the USB drive", tabs.includes("sms") && tabs.includes("arcade") && tabs.includes("a2600") && tabs.length === 3, tabs);
   check("tab icon from retroarch-assets", w.document.querySelector("#sys-tabs .tab img").src.includes("retroarch-assets"));
   check("clock shown", /\d\d:\d\d/.test($("big-clock").textContent), $("big-clock").textContent);
   check("arcade library", T.lib.items.length === 2, T.lib.items.map(i => i.file.name));
@@ -184,9 +187,12 @@ const loadingOn = () => $("loading").classList.contains("active");
   key(10009);
   check("BACK from setup -> library", active() === "screen-library", active());
 
-  // ---- R2: next console = Master System (auto folder roms/sms) ----
-  key(90002);
+  // ---- tab: Master System (saved folder was System Volume Information -> found roms/sms again) ----
+  T.lib.focus = "flow";
+  T.cfg(T.CONSOLES.find(c => c.id === "sms"), { folder: "removable_sda1/System Volume Information" });
+  w.document.querySelector('#sys-tabs .tab[data-id="sms"]').click();
   await until(() => T.lib.c && T.lib.c.id === "sms" && !loadingOn());
+  check("wrong saved folder is replaced by roms/sms", T.cfg(T.CONSOLES.find(c => c.id === "sms")).folder === "removable_sda1/roms/sms", T.cfg(T.CONSOLES.find(c => c.id === "sms")));
   check("library opened via auto folder", active() === "screen-library" && T.lib.folder === "removable_sda1/roms/sms", T.lib.folder);
   check("only ROM files listed", T.lib.items.length === 4, T.lib.items.map(i => i.file.name));
   check("cover flow rendered", w.document.querySelectorAll(".cf-item").length === 4);
@@ -266,7 +272,7 @@ const loadingOn = () => $("loading").classList.contains("active");
   check("history clean: library is the root", (() => { key(10009); const ok = $("pick-title").textContent === "Configurações"; key(10009); return ok && active() === "screen-library"; })());
 
   // ---- cover write failure: cover must still show, with a warning ----
-  key(90002);
+  w.document.querySelector('#sys-tabs .tab[data-id="sms"]').click();
   await until(() => T.lib.c.id === "sms" && !loadingOn());
   const smsMeta = T.metaMem.sms.files;
   Object.keys(smsMeta).forEach(k => { delete smsMeta[k].cv; delete smsMeta[k].cu; });
@@ -294,10 +300,14 @@ const loadingOn = () => $("loading").classList.contains("active");
   $("tb-all").click();
   check("grid button opens all consoles", active() === "screen-home", active());
   [...w.document.querySelectorAll(".tile.channel")].find(c => c.textContent.includes("Mega Drive")).click();
+  await until(() => active() === "screen-library" && T.lib.c.id === "md" && !loadingOn());
+  check("no folder -> message with the expected folder", /roms\/md/.test($("cf-track").textContent) && !T.lib.folder, $("cf-track").textContent);
+  $("lib-folder").click();
   await until(() => active() === "screen-pick");
-  check("no folder -> folder picker", /Pasta dos jogos/.test($("pick-title").textContent));
+  const pickNames = [...$("pick-list").querySelectorAll(".item")].map(i => i.textContent);
+  check("folder picker hides system folders", !pickNames.some(t => /System Volume|RECYCLE/.test(t)) && pickNames.some(t => /roms/.test(t)), pickNames);
   key(10009);
-  check("BACK from picker -> home", active() === "screen-home", active());
+  check("BACK from picker -> library", active() === "screen-library", active());
 
   check("no error box", !$("errors").textContent, $("errors").textContent);
   console.log("downloads:", [...new Set(net.map(u => u.replace(/^.*githubusercontent.com\//, "")))].slice(0, 12));

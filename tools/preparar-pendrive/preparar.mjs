@@ -110,6 +110,15 @@ async function hashFile(p, skip = 0) {
    }
    return { crc: ((c ^ 0xFFFFFFFF) >>> 0).toString(16).toUpperCase().padStart(8, "0"), md5: md5.digest("hex") };
 }
+function isoSystemId(p) {
+   try {
+      const fd = fs.openSync(p, "r");
+      const b = Buffer.alloc(40);
+      fs.readSync(fd, b, 0, 40, 32768);
+      fs.closeSync(fd);
+      return b.toString("latin1", 8, 40).trim();
+   } catch (e) { return ""; }
+}
 /* CRC usado pelo app (dumps de SNES com cabeçalho de 512 bytes) */
 async function romCrc(p) {
    const e = extOf(p);
@@ -536,6 +545,8 @@ async function processRoot(o) {
       }
       if (hint && hint.id === "psx" && e === "bin" && size === 524288) return toIncompat(it, "BIOS de PS1 fora da System.dat (o PCSX ReARMed não usa)");
       if (e === "cue") return processCue(it, siblings);
+      /* ISO de PSP: identificador do sistema no descritor do volume (setor 16) é "PSP GAME" */
+      if (e === "iso" && /^PSP GAME/.test(isoSystemId(it.p))) return toRevisar(it, "jogo de PSP: não suportado pelo app");
       if (discExts.includes(e)) {
          const c = hint && hint.disc ? hint : consoleById("psx");
          const h = await hashFile(it.p);

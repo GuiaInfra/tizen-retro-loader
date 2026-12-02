@@ -3,6 +3,29 @@
 Estado: versão 0.4.0 validada na TV, exceto capas. 0.4.1 (capas preparadas no PC) a testar.
 Ler o `CLAUDE.md` antes.
 
+## Teste na TV da 0.4.1 (02/12/2026)
+Funcionou: Neo Geo Double Dragon (FBA 2012) perfeito; Final Fight perfeito no FBA 2012 CPS-1.
+Corrigido em `claude/correcoes-041` (entra na 0.5.0):
+1. pasta salva errada (ex.: System Volume Information) é refeita pela detecção automática;
+2. seletor e varredura escondem System Volume Information, $RECYCLE.BIN, found.000;
+3. id do console também vale como pasta (roms/a2600 do Retro Loader Prep);
+4. console sem pasta mostra "esperado em roms/<id>" em vez de abrir o seletor;
+9. V-Sync desligado por padrão (opção em Configurações);
+10. Retro Loader Prep: ISO de PSP vai para _revisar;
+CPS-1 abre por padrão no FBA 2012 CPS-1 (lista do gamelist.txt do núcleo); Neo Geo já era FBA 2012.
+Falta:
+5. 32X: "Could not start PicoDrive: unreachable" em todos (hipótese: trap WASM, compilar do
+   fonte via extra-cores.yml + smoke test com homebrew).
+6. PS1 grande fecha o app / reiniciou a TV: o CD inteiro vai para a RAM (readUsbFile + BrowserFS
+   InMemory). Fazer leitura sob demanda do pendrive; paliativo: aviso de tamanho e CHD.
+7. KOF 2003 (80 MB) fecha o app nos dois núcleos (criptografado? romset?).
+8. Áudio estourando no Neo Geo Cup 98 nos dois núcleos (driver de áudio web, buffer).
+11. N64 (Star Fox 64): listras amarelas e lento; GLideN64 em GLES2; avaliar GLES3/WebGL2,
+    -O3/-msimd128, padrões leves; smoke test 3D.
+Anotado para depois: ao sair do jogo voltar à biblioteca do mesmo sistema com o jogo
+selecionado; liberar memória e parar animações da biblioteca durante o jogo.
+Já na TV: God of War (PSP) foi para roms/psx antes da correção; apagar à mão.
+
 ## Interface nova (pedido de 02/12/2026)
 - **Fase 1 (0.5.0, branch `claude/interface-gx`)**: tela estilo USB Loader GX, favoritos, trocar
   capa, relógio, configurações básicas. Falta testar na TV.

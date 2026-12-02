@@ -67,6 +67,7 @@ pack("Nintendo 64/F-Zero X.zip", { "F-Zero X (USA).z64": fz });
 pack("Nintendo 64-DD #ROMS.7z", { "jogo.ndd": bytes(500, 14) });
 put("_entrada/qwzx.gg", bytes(700, 15));
 put("estranho.xyz", Buffer.from("?"));
+{ const iso = Buffer.alloc(40000); iso.write("\x01CD001\x01\x00PSP GAME", 32768, "latin1"); put("PS1/God of War.iso", iso); }   /* PSP em pasta de PS1 */
 /* CD do Sega CD sem pista no nome: achado pelo CRC na DAT do Sega CD */
 const sc = bytes(3000, 21);
 pack("_entrada/Sonic.7z", { "sonic.cue": Buffer.from('FILE "sonic.bin" BINARY\r\n  TRACK 01 MODE1/2352\r\n'), "sonic.bin": sc });
@@ -117,6 +118,7 @@ check(".cue reescrito com os novos nomes", cue.includes('FILE "Castle Test (USA)
 check("N64 duplicado vira um só", t.filter(f => f.startsWith("roms/n64/")).length === 1, t.filter(f => f.startsWith("roms/n64/")));
 check("_entrada processada (gg)", has("roms/gg/qwzx.gg") && fs.readdirSync(path.join(dest, "_entrada")).length === 0);
 check("pacote 64DD incompatível: Lixeira", !t.some(f => /64-DD/.test(f)) && tree(dest + "_originais").includes("Nintendo 64-DD #ROMS.7z"));
+check("ISO de PSP vai para _revisar, não para roms/psx", has("_revisar/PS1/God of War.iso") && !t.some(f => /God of War/.test(f) && f.startsWith("roms/")));
 check("indeciso vai para _revisar", has("_revisar/_entrada/sem-console.bin"));
 check("BIOS do FDS validada e renomeada", has("bios/disksys.rom"));
 check("BIOS de sistema não suportado: Lixeira, pacote não fica na _entrada", !t.some(f => /exec\.bin|OpenEmu/.test(f)) && tree(dest + "_originais").includes("_entrada/OpenEmu BIOS Pack.zip"), tree(dest + "_originais").filter(f => /OpenEmu/.test(f)));
