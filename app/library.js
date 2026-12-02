@@ -808,9 +808,10 @@
 
    /* first screen: the last console played (Arcade the first time) */
    function start() {
+      /* browser / TizenBrew: no USB access, the console & emulator launcher is the start */
+      if (!R.usbAvailable()) { R.showScreen("screen-home", false); return; }
       showLibrary();
       buildTabs();
-      if (!R.usbAvailable()) { renderEmpty("Pendrive não disponível (só funciona na TV)."); return; }
       R.loading("Lendo pendrive…", null);
       detectConsoles().then(function () {
          R.loading(null);
