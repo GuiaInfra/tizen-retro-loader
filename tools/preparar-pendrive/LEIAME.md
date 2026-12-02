@@ -31,7 +31,8 @@ powershell -ExecutionPolicy Bypass -File instalar-tarefa.ps1 -Remover
 | BIOS | validada por MD5 (System.dat da libretro) e renomeada como o emulador exige, em `bios/` |
 | Capas | baixadas do libretro-thumbnails para `retroarchplus/covers/` |
 | Duplicados, lixo e BIOS que o emulador não usa | Lixeira do Windows (disco sem Lixeira: `<pasta>_originais`) |
-| Não reconhecido | `_revisar/` (nunca é apagado) |
+| Incompatível: extensão que nenhum console do app usa, arcade fora da DAT do FBNeo (Atomiswave, Naomi…), pacote corrompido | Lixeira, marcado `INCOMPAT` no relatório |
+| Indeciso: CRC desconhecido e extensão de mais de um console, `.cue` sem as faixas | `_revisar/` (nunca é apagado) |
 
 Pastas geradas: `roms/`, `bios/`, `retroarchplus/{covers,library,db}`, `_entrada/`, `_revisar/`.
 Detalhes de cada arquivo ficam em `relatorio-preparacao.txt`.

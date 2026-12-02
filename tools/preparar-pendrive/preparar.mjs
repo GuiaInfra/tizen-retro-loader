@@ -15,7 +15,9 @@
  *    no formato que o app lê (library/<console>.json, covers/, db/);
  *  - originais já aproveitados vão para a Lixeira do Windows (ou, se o disco
  *    não tiver Lixeira, para "<pasta>_originais"); o que não foi reconhecido
- *    vai para _revisar/, nunca é apagado.
+ *    não roda no app (extensão sem console, arcade fora da DAT do FBNeo, pacote
+ *    corrompido) também vai para a Lixeira; _revisar/ fica só para o que não deu
+ *    para decidir (ex.: CRC desconhecido com extensão de mais de um console).
  * --simular não altera nada na pasta: só gera relatorio-simulacao.txt.
  * --vigiar fica observando <pasta>/_entrada e processa o que chegar.
  */
@@ -233,7 +235,7 @@ async function loadSystemBios(o) {
 /* Relatório                                                            */
 /* ------------------------------------------------------------------ */
 const log = {
-   lines: [], n: { ok: 0, renom: 0, arcade: 0, bios: 0, capas: 0, semCapa: 0, dup: 0, revisar: 0, lixeira: 0, aviso: 0 },
+   lines: [], n: { ok: 0, renom: 0, arcade: 0, bios: 0, capas: 0, semCapa: 0, dup: 0, revisar: 0, incompat: 0, lixeira: 0, aviso: 0 },
    add(tag, msg) { const l = tag.padEnd(10) + msg; this.lines.push(l); console.log(l); },
    aviso(msg) { this.n.aviso++; this.add("AVISO", msg); },
 };
@@ -332,6 +334,12 @@ async function processRoot(o) {
       const t = path.join(o.dest, "_revisar", ...it.parts);
       if (path.resolve(it.p) !== path.resolve(t)) await ops.move(it.p, (await ops.freeTarget(t, "?")) || t, "?");
    }
+   /* não roda no app: Lixeira (se veio de um pacote, o pacote vai junto no fim) */
+   function toIncompat(it, why) {
+      log.n.incompat++;
+      log.add("INCOMPAT", it.parts.join("/") + " — " + why + ": Lixeira");
+      trashOriginal(it, "incompatível: " + why);
+   }
    function trashOriginal(it, why) {
       if (it.original) { ops.toTrash(it.p, why); log.n.lixeira++; }
    }
@@ -393,7 +401,7 @@ async function processRoot(o) {
    async function processArchive(it) {
       const e = extOf(it.p);
       const list = list7z(bin, it.p);
-      if (!list) return toRevisar(it, "pacote corrompido ou protegido por senha");
+      if (!list) return toIncompat(it, "pacote corrompido ou protegido por senha");
       const names = list.map(x => x.name);
       const hint = hintOf(it.parts);
       /* .bin/.rom/.img também aparecem em romsets de arcade: não decidem sozinhos */
@@ -420,7 +428,7 @@ async function processRoot(o) {
          const short = arcadeShort[lower(baseOf(path.basename(it.p)))];
          const arcadeHint = hint && hint.arcade;
          if (!hit && !short && arcadeHint && !hasRom) {
-            return toRevisar(it, "romset de arcade fora da DAT do FBNeo (ex.: Atomiswave/Naomi ou versão MAME): não roda neste app");
+            return toIncompat(it, "romset de arcade fora da DAT do FBNeo (ex.: Atomiswave/Naomi), não roda neste app");
          }
          /* só o nome curto bate: um zip com um único .bin pode ser ROM de console (ex.: columns.zip do Mega Drive) */
          const shortOk = short && !hasRom && (names.length > 1 || arcadeHint);
@@ -439,14 +447,14 @@ async function processRoot(o) {
       }
       /* pacote de console: extrair e processar o conteúdo */
       const useful = names.some(n => romExts.has(extOf(n)) || discExts.includes(extOf(n)) || ARCHIVES.includes(extOf(n)) || (bios.sizes.has(list.find(x => x.name === n).size)));
-      if (!useful) return toRevisar(it, "pacote sem ROM de console suportado pelo app (" + [...new Set(names.map(extOf))].slice(0, 5).join(", ") + ")");
+      if (!useful) return toIncompat(it, "pacote sem ROM que o app rode (" + [...new Set(names.map(extOf))].slice(0, 5).join(", ") + ")");
       const out = path.join(tmpRoot, String(++tmpN));
       if (!extract7z(bin, it.p, out)) return toRevisar(it, "falha ao extrair");
       /* valida a extração pelo CRC que o próprio pacote guarda */
       for (const x of list) {
          const p = path.join(out, x.name);
          if (!fs.existsSync(p) || fs.statSync(p).size !== x.size) return toRevisar(it, "extração incompleta: " + x.name);
-         if (x.crc && x.size <= 256 << 20 && (await hashFile(p)).crc !== x.crc) return toRevisar(it, "CRC não confere após extrair: " + x.name);
+         if (x.crc && x.size <= 256 << 20 && (await hashFile(p)).crc !== x.crc) return toIncompat(it, "pacote corrompido (CRC não confere em " + x.name + ")");
       }
       archives.set(it.p, { ok: true, it });
       const parent = it.archive || it.p;
@@ -495,7 +503,7 @@ async function processRoot(o) {
          log.add("BIOS", it.parts.join("/") + " — BIOS do 32X não é usada pelo PicoDrive (libretro): Lixeira");
          if (it.original) trashOriginal(it, "BIOS 32X não usada"); return;
       }
-      if (hint && hint.id === "psx" && e === "bin" && size === 524288) return toRevisar(it, "BIOS de PS1 que não está na System.dat (versão não usada pelo PCSX ReARMed)");
+      if (hint && hint.id === "psx" && e === "bin" && size === 524288) return toIncompat(it, "BIOS de PS1 fora da System.dat (o PCSX ReARMed não usa)");
       if (e === "cue") return processCue(it, siblings);
       if (discExts.includes(e)) {
          const c = hint && hint.disc ? hint : consoleById("psx");
@@ -508,7 +516,7 @@ async function processRoot(o) {
          ops.placed.push({ c, name, title, sys: c.sys });
          return;
       }
-      if (!romExts.has(e)) return toRevisar(it, "extensão ." + e + " não é usada por nenhum console do app");
+      if (!romExts.has(e)) return toIncompat(it, "extensão ." + e + " não é usada por nenhum console do app");
       /* ROM de console: identifica por CRC nas DATs dos consoles possíveis */
       let cands = L.CONSOLES.filter(c => !c.arcade && !c.disc && c.ext.includes(e));
       if (hint && cands.includes(hint)) cands = [hint].concat(cands.filter(c => c !== hint));
@@ -686,7 +694,7 @@ async function runOnce(o) {
       "  ROMs organizadas: " + (n.ok + n.renom) + " (renomeadas pela DAT: " + n.renom + ")",
       "  Arcade/Neo Geo: " + n.arcade + "   BIOS: " + n.bios,
       "  Capas: " + n.capas + (n.semCapa ? "   sem capa: " + n.semCapa : ""),
-      "  Duplicados: " + n.dup + "   Para a Lixeira: " + n.lixeira + "   Em _revisar: " + n.revisar + "   Avisos: " + n.aviso,
+      "  Incompatíveis: " + n.incompat + "   Duplicados: " + n.dup + "   Para a Lixeira: " + n.lixeira + "   Em _revisar: " + n.revisar + "   Avisos: " + n.aviso,
    ];
    resumo.forEach(l => { log.lines.push(l); console.log(l); });
    const rep = path.join(o.dest, o.simular ? "relatorio-simulacao.txt" : "relatorio-preparacao.txt");

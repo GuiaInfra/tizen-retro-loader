@@ -66,6 +66,7 @@ pack("Nintendo 64/F-Zero X.zip", { "F-Zero X (USA).z64": fz });
 pack("Nintendo 64-DD #ROMS.7z", { "jogo.ndd": bytes(500, 14) });
 put("_entrada/qwzx.gg", bytes(700, 15));
 put("estranho.xyz", Buffer.from("?"));
+put("_entrada/sem-console.bin", bytes(900, 19));   /* .bin com CRC desconhecido e sem pista: indeciso */
 
 // ---------- capas: só existe a do Kenseiden ----------
 const cover = fs.readFileSync(path.join(FIX, "cover.png"));
@@ -98,7 +99,7 @@ check("Kenseiden identificado por CRC e renomeado", sms.some(f => /^roms\/sms\/K
 check("SMS sem CRC na DAT mantém o nome", has("roms/sms/gaw.sms") && has("roms/sms/Alex Kidd.sms"), sms);
 check("arcade Neo Geo intacto com nome curto", has("roms/neogeo/mslug.zip"));
 check("neogeo_bios.zip aninhado -> bios/neogeo.zip", has("bios/neogeo.zip"), t.filter(f => /neogeo/i.test(f)));
-check("Atomiswave (mslug6) vai para _revisar", has("_revisar/NeoGeo/mslug6.zip") && !t.some(f => /^roms\/.*mslug6/.test(f)));
+check("Atomiswave (mslug6) incompatível: Lixeira", !t.some(f => /mslug6/.test(f)) && tree(dest + "_originais").includes("NeoGeo/mslug6.zip"));
 check("zip de MD com nome de arcade é extraído", has("roms/md/columns.bin"), t.filter(f => /columns/.test(f)));
 check("BIOS PS1 validada e renomeada", has("bios/scph1001.bin"));
 check("BIOS PS1 não usada fora do pendrive", !t.some(f => /scph5000|SCPH-5000/i.test(f)));
@@ -108,8 +109,9 @@ const cue = fs.readFileSync(path.join(dest, "roms/psx/Castle Test (USA)/Castle T
 check(".cue reescrito com os novos nomes", cue.includes('FILE "Castle Test (USA) (Track 1).bin"') && cue.includes('FILE "Castle Test (USA) (Track 2).bin"') && !cue.includes("Castle 1.bin"));
 check("N64 duplicado vira um só", t.filter(f => f.startsWith("roms/n64/")).length === 1, t.filter(f => f.startsWith("roms/n64/")));
 check("_entrada processada (gg)", has("roms/gg/qwzx.gg") && fs.readdirSync(path.join(dest, "_entrada")).length === 0);
-check("pacote 64DD guardado em _revisar", has("_revisar/Nintendo 64-DD #ROMS.7z"));
-check("desconhecido em _revisar", has("_revisar/estranho.xyz"));
+check("pacote 64DD incompatível: Lixeira", !t.some(f => /64-DD/.test(f)) && tree(dest + "_originais").includes("Nintendo 64-DD #ROMS.7z"));
+check("indeciso vai para _revisar", has("_revisar/_entrada/sem-console.bin"));
+check("extensão sem console incompatível: Lixeira", !has("_revisar/estranho.xyz") && tree(dest + "_originais").includes("estranho.xyz"));
 check("capa do Kenseiden gravada", t.some(f => /^retroarchplus\/covers\/sms\/Kenseiden.*\.png$/.test(f)));
 const meta = JSON.parse(fs.readFileSync(path.join(dest, "retroarchplus/library/sms.json"), "utf8"));
 const kn = Object.keys(meta.files).find(k => k.startsWith("Kenseiden"));
