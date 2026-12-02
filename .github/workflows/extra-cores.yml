@@ -1,10 +1,17 @@
 name: Extra cores
 
-# Cores the libretro web buildbot doesn't ship (currently Nintendo 64),
+# Cores the libretro web buildbot doesn't ship or ships broken (Nintendo 64;
+# PicoDrive, whose buildbot web build traps with "unreachable" on any ROM),
 # built from source against RetroArch master. The result is attached to the
 # "extra-cores" prerelease, which the main build picks up.
 on:
   workflow_dispatch:
+    inputs:
+      core:
+        description: "Núcleo a compilar"
+        type: choice
+        options: [picodrive, mupen64plus_next, todos]
+        default: picodrive
 
 permissions:
   contents: write
@@ -14,6 +21,7 @@ env:
 
 jobs:
   mupen64plus_next:
+    if: inputs.core == 'mupen64plus_next' || inputs.core == 'todos'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -51,3 +59,40 @@ jobs:
           fi
           gh release upload extra-cores -R "$GITHUB_REPOSITORY" --clobber \
             mupen64plus_next_libretro.js mupen64plus_next_libretro.wasm
+
+  picodrive:
+    if: inputs.core == 'picodrive' || inputs.core == 'todos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install emsdk
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+          cd "$HOME/emsdk"
+          ./emsdk install "$EMSDK_VERSION"
+          ./emsdk activate "$EMSDK_VERSION"
+
+      - name: Build
+        env:
+          # keep function names in the wasm: a trap then names the function
+          EMCC_CFLAGS: --profiling-funcs
+        run: |
+          source "$HOME/emsdk/emsdk_env.sh"
+          git clone --depth 1 --recursive https://github.com/libretro/picodrive.git core
+          git clone --depth 1 https://github.com/libretro/RetroArch.git ra
+          tools/extra-cores/build-core.sh core picodrive -f Makefile.libretro
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd ra
+          if ! gh release view extra-cores -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create extra-cores -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "Extra cores (built from source)" \
+              --notes "Cores that the libretro web buildbot does not provide, built by .github/workflows/extra-cores.yml. Not an app release."
+          fi
+          gh release upload extra-cores -R "$GITHUB_REPOSITORY" --clobber \
+            picodrive_libretro.js picodrive_libretro.wasm
