@@ -37,6 +37,16 @@
       return "./";
    })();
 
+   /* [plus] Cores built from source by this project (extra-cores.yml), served by
+      its GitHub Pages: the buildbot's web PicoDrive traps on any ROM. Inside the
+      .wgt the other cores still come from ASSET_BASE. */
+   var OWN_BASE = "https://guiainfra.github.io/tizen-retro-loader/";
+   var OWN_CORES = ["picodrive"];
+   function coreBase(id) {
+      if (OWN_CORES.indexOf(id) < 0 || ASSET_BASE === "./" || /[?&]base=/.test(location.search)) return ASSET_BASE;
+      return OWN_BASE;
+   }
+
    var hasTizen = typeof tizen !== "undefined";
    var $ = function (id) { return document.getElementById(id); };
    var canvas = $("canvas");
@@ -521,10 +531,10 @@
       var factoryName = "libretro_" + core.id;
 
       initFS().then(function () {
-         return download(ASSET_BASE + "cores/" + core.id + "_libretro.wasm", "Downloading " + core.emu);
+         return download(coreBase(core.id) + "cores/" + core.id + "_libretro.wasm", "Downloading " + core.emu);
       }).then(function (wasm) {
          loading("Starting…", 1);
-         window.__RA_SCRIPT_URL = ASSET_BASE + "cores/" + core.id + "_libretro.js";
+         window.__RA_SCRIPT_URL = coreBase(core.id) + "cores/" + core.id + "_libretro.js";
          var p = window[factoryName] ? Promise.resolve() : loadScript(window.__RA_SCRIPT_URL);
          return p.then(function () {
             if (!window[factoryName]) throw new Error(factoryName + " not found");
@@ -532,7 +542,7 @@
                noInitialRun: true,
                canvas: canvas,
                wasmBinary: wasm,
-               locateFile: function (path) { return ASSET_BASE + "cores/" + path; },
+               locateFile: function (path) { return coreBase(core.id) + "cores/" + path; },
                preRun: [function (mod) { mod.ENV.LIBRARY_PATH = RA_HOME + "/cores/" + core.id + "_libretro.core"; }],
                print: function (t) { console.log("stdout:", t); },
                printErr: function (t) { console.log("stderr:", t); },

@@ -7,6 +7,7 @@
 //   - scenario "remote-assets": served from 127.0.0.1 like TizenBrew, so
 //     cores and the bundle come cross-origin from GitHub Pages
 import { chromium } from "playwright";
+import fs from "node:fs";
 
 const [siteUrl, romUrl, tbUrl, romFile] = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -20,7 +21,7 @@ async function scenario(name, url, steps) {
    const shot = (n) => page.screenshot({ path: `shot-${name}-${n}.png` });
    try {
       await page.goto(url);
-      await page.waitForSelector(".tile.focused");
+      await page.waitForSelector("#screen-home.active");
       await steps(page, shot);
       const errors = await page.$eval("#errors", (e) => e.textContent);
       if (errors.trim()) throw new Error("on-screen errors:\n" + errors);
@@ -49,7 +50,7 @@ async function remoteKey(page, keyCode) {
 
 async function bootMenu(page, shot) {
    await shot("1-home");
-   await page.keyboard.press("Enter"); // first system (FCEUmm)
+   await openCore(page, "FCEUmm");
    await page.waitForSelector("#screen-source.active");
    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown"); // last entry: menu
    await page.keyboard.press("Enter");
@@ -66,8 +67,7 @@ async function bootMenu(page, shot) {
 await scenario("menu", siteUrl, bootMenu);
 
 await scenario("rom", siteUrl, async (page, shot) => {
-   await page.keyboard.press("Enter"); // FCEUmm
-   await page.waitForSelector("#screen-source.active");
+   await openCore(page, "FCEUmm");
    await page.keyboard.press("Enter"); // network folder (first entry without USB)
    await page.waitForSelector("#screen-url.active");
    await page.fill("#url-input", romUrl);
@@ -88,9 +88,16 @@ await scenario("rom", siteUrl, async (page, shot) => {
 
 if (tbUrl) await scenario("remote-assets", tbUrl, bootMenu);
 
-await scenario("n64", siteUrl + "?fps=1", async (page, shot) => {
-   await page.click('.tile:has-text("Nintendo 64")');
+// without USB the start screen is the console grid; "Todos os emuladores" lists the cores
+async function openCore(page, emu) {
+   await page.click("#btn-allcores");
+   await page.waitForSelector("#screen-cores.active");
+   await page.click(`#screen-cores .tile:has-text("${emu}")`);
    await page.waitForSelector("#screen-source.active");
+}
+
+if (fs.existsSync("site/cores/mupen64plus_next_libretro.wasm")) await scenario("n64", siteUrl + "?fps=1", async (page, shot) => {
+   await openCore(page, "Mupen64Plus");
    await page.keyboard.press("Enter"); // network folder
    await page.waitForSelector("#screen-url.active");
    await page.fill("#url-input", romUrl);

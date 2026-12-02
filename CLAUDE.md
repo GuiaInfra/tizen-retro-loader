@@ -7,7 +7,7 @@ próximos passos ficam em `PENDENCIAS.md`, atualizado no fim de cada etapa.
 ## O que é
 App web (.wgt) para TV Samsung Tizen que roda RetroArch (WebAssembly) com
 biblioteca em cover flow. Fork de `Sype0/retroarch-tizen` (v0.3.2, RetroArch 1.22.2).
-Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.5.0**.
+Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.5.1**.
 
 ## Ambiente do usuário
 - TV **QN50Q60DAGXZD** (Q60D 2024), **Tizen 9.0 / Chromium 120**, 1 GB livre.
@@ -42,7 +42,11 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
   `NODE_PATH="D:/Ferramentas/node-tests/node_modules" node tests/test-library.js`
   (idem `tests/test-bios.js`). As DATs de `tests/fixtures/` vêm de `sh tests/fetch-fixtures.sh`.
 - CI herdado do upstream só roda manualmente (workflow_dispatch). Núcleos ainda vêm de
-  `sype0.github.io/retroarch-tizen` (ASSET_BASE em app.js).
+  `sype0.github.io/retroarch-tizen` (ASSET_BASE em app.js), exceto `OWN_CORES` (PicoDrive),
+  servidos pelo GitHub Pages deste repositório (workflow Build, Pages = GitHub Actions).
+- `extra-cores.yml` (entrada `core`) compila do fonte: N64 e PicoDrive (patches: mmap do
+  memmap.h e dica de endereço no plat_mmap). `diagnostico.yml` roda um núcleo no Chromium sem
+  tela com ROMs de teste geradas no workflow; resultado nas anotações do run.
 
 ## O que foi validado na TV
 - RetroArch roda; Gearsystem no Master System ok; DualSense funciona (no 0.3.x precisava
