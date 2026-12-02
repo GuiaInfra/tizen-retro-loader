@@ -503,6 +503,10 @@
       });
    }
 
+   function vsyncEnabled() {
+      try { return localStorage.getItem("ra_plus_vsync") === "1"; } catch (e) { return false; }
+   }
+
    function fpsEnabled() {
       try { return localStorage.getItem("ra_plus_fps") === "1"; } catch (e) { return false; }
    }
@@ -578,6 +582,8 @@
             'savefile_directory = "' + RA_HOME + '/userdata/saves"',
             'savestate_directory = "' + RA_HOME + '/userdata/states"'
          ];
+         /* V-Sync off by default: on the TV it held 8/16-bit games and arcade below 60 fps */
+         override.push('video_vsync = "' + (vsyncEnabled() ? "true" : "false") + '"');
          if (fpsEnabled() || /[?&]fps=1/.test(location.search))
             override.push('fps_show = "true"', 'framecount_show = "false"');
          FS.writeFile(OVERRIDE_CFG, override.join("\n") + "\n");
@@ -1093,6 +1099,11 @@
       openSource: function (core) { openSource(core); },
       exitApp: exitApp,
       resetSettings: resetSettings,
+      vsync: function (on) {
+         if (on === undefined) return vsyncEnabled();
+         try { localStorage.setItem("ra_plus_vsync", on ? "1" : "0"); } catch (e) { /* ignore */ }
+         return on;
+      },
       fps: function (on) {
          if (on === undefined) return fpsEnabled();
          try { localStorage.setItem("ra_plus_fps", on ? "1" : "0"); } catch (e) { /* ignore */ }

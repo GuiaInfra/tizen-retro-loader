@@ -76,6 +76,20 @@
          cores: ["prboom"], ext: ["wad", "iwad", "pwad"], folders: ["doom", "wad", "wads"] }
    ];
 
+   CONSOLES.forEach(function (c) { if (c.folders.indexOf(c.id) < 0) c.folders.push(c.id); });
+
+   /* CPS-1 games run faster on FB Alpha 2012 CPS-1 than on FinalBurn Neo (TV test, 0.4.1):
+      short names from that core's gamelist.txt (excluded / not working left out) */
+   var CPS1 = {};
+   "1941 1941j 1941r1 1941u 3wonders 3wondersh 3wondersu area88 area88r captcomm captcommb captcommb2 captcommj captcommjr1 captcommr1 captcommu cawing cawingb2 cawingbl cawingj cawingr1 cawingu chikij cps1demo cps1frog cworld2j daimakai daimakaib daimakair dino dinoeh dinoh dinohunt dinoj dinopic dinopic2 dinot dinotpic dinou dynwar dynwara dynwarj dynwarjr fcrash ffight ffighta ffightj ffightj1 ffightj2 ffightjh ffightu ffightu1 ffightua ffightub forgottn forgottnu forgottnu1 forgottnua ganbare ghouls ghoulsu knights knightsb knightsb2 knightsb3 knightsb4 knightsh knightsh2 knightsj knightsja knightsu kod kodb kodda kodh kodj kodja kodr1 kodu lostwrld lostwrldo mbomberj mbombrd mbombrdj megaman megamana mercs mercsj mercsu mercsur1 msword mswordj mswordr1 mswordu mtwins nemo nemoj pang3 pang3b pang3b2 pang3b3 pang3j pang3r1 pnickj punipic punipic2 punipic3 punisher punisherbz punisherh punisherj punisheru qad qadjr qtono2j rockmanj sf2 sf2acc sf2acca sf2accp2 sf2amf sf2amf2 sf2amf3 sf2amf4 sf2amf5 sf2amf6 sf2ce sf2ceea sf2ceeab2 sf2ceeabl sf2ceja sf2cejab2 sf2cejabl sf2cejb sf2cejc sf2ceua sf2ceuab2 sf2ceuab3 sf2ceuab4 sf2ceuabl sf2ceub sf2ceuc sf2dkot2 sf2dongb sf2eb sf2ebbl sf2ee sf2hf sf2hfj sf2hfjb sf2hfjb2 sf2hfu sf2j sf2ja sf2jc sf2koryu sf2koryu2 sf2koryu3 sf2mdt sf2mdta sf2mega sf2mega2 sf2qp1 sf2rb sf2rb2 sf2rb3 sf2rb4 sf2rb5 sf2red sf2red2 sf2stt sf2thndr sf2tlona sf2tlonb sf2tlonc sf2ua sf2ub sf2uc sf2ud sf2ue sf2uf sf2ug sf2ui sf2uk sf2v004 sf2v0042 sf2v0043 sf2yyc sf2yyc2 sfzch sgyxz slammast slammastu strider striderj striderjr striderua unsquad varth varthj varthr1 varthu willow willowj willowo wof wof3js wof3jsa wof3sj wof3sja wofa wofah wofaha wofahb wofb wofch wofh wofha wofhfh wofj wofjh wofr1 wofsj wofsja wofsjb wofu wonder3".split(" ").forEach(function (n) { CPS1[n] = 1; });
+
+   /* folders the TV / Windows create on a USB drive: never games */
+   function sysDir(name) {
+      var n = lower(name);
+      return n.charAt(0) === "." || n.charAt(0) === "$" || n === "system volume information" || n === "lost.dir" || /^found\.\d+$/.test(n);
+   }
+
+
    var R = null;                 /* window.RAPlus, set in init() */
 
    /* line icons (24x24), drawn with currentColor */
@@ -549,7 +563,7 @@
       return R.listUsb(folder).then(function (list) {
          var subs = [];
          list.forEach(function (f) {
-            if (f.name.charAt(0) === ".") return;
+            if (f.name.charAt(0) === "." || (f.isDirectory && sysDir(f.name))) return;
             if (f.isDirectory) {
                if (["bios", "system", DATA_DIR].indexOf(lower(f.name)) < 0) subs.push(f);
                return;
@@ -754,6 +768,7 @@
             CONSOLES.forEach(function (c) {
                if (!c.cores.filter(coreById).length) return;
                var folder = cfg(c).folder;
+               if (folder && sysDir(folder.split("/").pop())) folder = null;
                if (!folder) c.folders.some(function (n) { if (dirs[n]) { folder = dirs[n]; return true; } return false; });
                if (folder) detected.push({ c: c, folder: folder });
             });
@@ -884,6 +899,7 @@
       pick.onInput = null;
       showPick("Configurações", "Tizen Retro Loader", false);
       pickItem("Contador de FPS nos jogos", R.fps() ? "Ligado" : "Desligado", function () { R.fps(!R.fps()); openSetup(); });
+      pickItem("Sincronismo vertical (V-Sync)", R.vsync() ? "Ligado" : "Desligado (recomendado na TV)", function () { R.vsync(!R.vsync()); openSetup(); });
       pickItem("Atalhos do controle e do controle remoto", "", function () { R.showScreen("screen-help"); });
       pickItem("Todos os consoles", "escolher pasta de outro console", function () { R.showScreen("screen-home"); });
       pickItem("Todos os emuladores", "lista completa, carregar de outras fontes", function () { R.showScreen("screen-cores"); });
@@ -898,6 +914,7 @@
       pickItem("Sim, restaurar", "", function () {
          ["lastConsole", "favOnly"].forEach(function (k) { try { localStorage.removeItem("rap_" + k); } catch (e) { /* ignore */ } });
          R.fps(false);
+         R.vsync(false);
          R.resetSettings();
          backToFlow();
       }, "accent");
@@ -905,9 +922,12 @@
       R.focusFirst();
    }
 
-   function currentCore(c) {
+   function currentCore(c, it) {
       var id = cfg(c).core;
-      return coreById(id && c.cores.indexOf(id) >= 0 ? id : c.cores.filter(coreById)[0]);
+      if (id && c.cores.indexOf(id) >= 0) return coreById(id);
+      if (it && c.cores.indexOf("fbalpha2012_cps1") >= 0 && CPS1[lower(baseOf(it.file.name))] && coreById("fbalpha2012_cps1"))
+         return coreById("fbalpha2012_cps1");
+      return coreById(c.cores.filter(coreById)[0]);
    }
 
    function openLibrary(c) {
@@ -916,13 +936,31 @@
       store("lastConsole", c.id);
       buildTabs();
       var saved = cfg(c).folder;
-      var p = saved ? Promise.resolve(saved) : autoFolder(c);
       R.loading("Lendo pendrive…", null);
-      p.then(function (folder) {
-         if (!folder) { R.loading(null); pickFolder(c, true); return; }
+      /* a saved folder that no longer has games (or is a system folder) is looked up again */
+      var check = saved && !sysDir(saved.split("/").pop())
+         ? scanFolder(c, saved).then(function (f) { return f.length ? saved : null; }, function () { return null; })
+         : Promise.resolve(null);
+      check.then(function (ok) {
+         return ok || autoFolder(c).then(function (auto) { return auto || null; });
+      }).then(function (folder) {
+         if (!folder) { R.loading(null); showNoFolder(c); return; }
          cfg(c, { folder: folder });
          return loadLibrary(c, folder);
       }).catch(function (e) { R.fail("Não consegui abrir a biblioteca", e); });
+   }
+
+   /* console with no games folder on the drive: say where it is expected */
+   function showNoFolder(c) {
+      if (cfg(c).folder) cfg(c, { folder: null });
+      lib.folder = null;
+      lib.all = [];
+      lib.items = [];
+      showLibrary();
+      buildTabs();
+      updateCoreButton();
+      setLibFocus("flow");
+      render();
    }
 
    function loadLibrary(c, folder) {
@@ -959,7 +997,7 @@
    }
 
    function updateCoreButton() {
-      var core = currentCore(lib.c);
+      var core = currentCore(lib.c, lib.items[lib.sel]);
       $("lib-core").innerHTML = icon("pad") + "<span>" + R.esc(core ? core.emu.split(" ·")[0] : "?") + "</span>";
    }
 
@@ -989,6 +1027,12 @@
       var favs = lib.all.filter(function (it) { return it.meta.fav; }).length;
       $("lib-count").textContent = n ? (lib.sel + 1) + " / " + n + " jogos" + (lib.favOnly ? " favoritos" : "") + (favs && !lib.favOnly ? " · ★ " + favs : "") : "";
       $("tb-fav").classList.toggle("on", lib.favOnly);
+      if (!n && !lib.folder && lib.c) {
+         track.innerHTML = '<div class="cf-empty">Nenhum jogo de <b>' + R.esc(lib.c.name) + '</b> no pendrive.<br>Esperado em <b>roms/' + R.esc(lib.c.id) +
+            '</b>. Use o botão <b>Pasta</b> para escolher outra pasta.</div>';
+         $("lib-info").innerHTML = "";
+         return;
+      }
       if (!n) {
          track.innerHTML = '<div class="cf-empty">' + (lib.favOnly ? "Nenhum favorito neste console.<br>Marque com ★ ou desligue o filtro ★ no topo." : "Nenhum jogo nesta pasta.<br>Use o botão Pasta para escolher outra.") + "</div>";
          $("lib-info").innerHTML = "";
@@ -1025,6 +1069,7 @@
       else if (!cur.meta.st) info += '<div class="muted">Sem capa ainda · Atualizar capas</div>';
       $("lib-info").innerHTML = info;
       $("lib-fav").classList.toggle("on", !!cur.meta.fav);
+      updateCoreButton();
    }
 
    function move(delta) {
@@ -1048,7 +1093,7 @@
    function play() {
       var it = lib.items[lib.sel];
       if (!it) return;
-      var core = currentCore(lib.c);
+      var core = currentCore(lib.c, it);
       if (!core) { R.fail("Nenhum emulador para " + lib.c.name); return; }
       cfg(lib.c, { last: it.file.name });
       chime();
@@ -1156,7 +1201,7 @@
       showPick("Pasta dos jogos: " + c.name, path, false);
       if (first) $("pick-sub").textContent = path + "  ·  escolha a pasta onde estão os jogos de " + c.name;
       R.listUsb(path).then(function (list) {
-         var dirs = list.filter(function (f) { return f.isDirectory && f.name.charAt(0) !== "."; })
+         var dirs = list.filter(function (f) { return f.isDirectory && !sysDir(f.name); })
             .sort(function (a, b) { return a.name.localeCompare(b.name); });
          var compatible = list.filter(function (f) { return !f.isDirectory && c.ext.concat(c.disc ? [] : ["zip", "7z"]).indexOf(extOf(f.name)) >= 0; }).length;
          pickItem("✔ Usar esta pasta", compatible + " arquivo(s) compatível(is)", function () {
@@ -1306,7 +1351,7 @@
       pick.onInput = null;
       showPick("Emulador para " + c.name, "o mais leve fica primeiro", false);
       c.cores.map(coreById).filter(Boolean).forEach(function (core, i) {
-         var cur = currentCore(c) === core;
+         var cur = currentCore(c, lib.items[lib.sel]) === core;
          pickItem((cur ? "● " : "○ ") + core.emu, core.name + (i === 0 ? " · recomendado" : ""), function () {
             cfg(c, { core: core.id });
             updateCoreButton();
@@ -1415,6 +1460,6 @@
       handleKey: handleKey,
       /* exposed for tests */
       _t: { parseDat: parseDat, fuzzy: fuzzy, prepareFuzzy: prepareFuzzy, norm: norm, crc32: crc32, zipMain: zipMain,
-            thumbName: thumbName, CONSOLES: CONSOLES, identify: identify, dbMem: dbMem, lib: lib, metaMem: metaMem }
+            thumbName: thumbName, CONSOLES: CONSOLES, identify: identify, dbMem: dbMem, lib: lib, metaMem: metaMem, cfg: cfg }
    };
 })();
