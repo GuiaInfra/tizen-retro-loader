@@ -1,0 +1,93 @@
+name: Diagnóstico de núcleo
+
+# Roda um núcleo no Chromium sem tela com ROMs de teste montadas aqui mesmo
+# (sem jogos comerciais) e registra o que ele escreve no console. O resultado
+# aparece como anotações do run e nas capturas de tela (artefato "probe").
+on:
+  workflow_dispatch:
+    inputs:
+      core:
+        description: "Núcleo (id), ex.: picodrive"
+        default: "picodrive"
+      emulator:
+        description: "Texto do emulador na tela 'Todos os emuladores'"
+        default: "PicoDrive"
+      source:
+        description: "libretro (buildbot web) ou extra (release extra-cores)"
+        default: "libretro"
+
+env:
+  LIBRETRO_WEB: https://web.libretro.com
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Núcleo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE: ${{ inputs.core }}
+        run: |
+          mkdir -p site/cores /tmp/core
+          if [ "${{ inputs.source }}" = "extra" ]; then
+            gh release download extra-cores -R "$GITHUB_REPOSITORY" -D /tmp/core -p "${CORE}_libretro.*"
+          else
+            curl -fsSL -o "/tmp/core/${CORE}_libretro.wasm" "$LIBRETRO_WEB/${CORE}_libretro.wasm"
+            curl -fsSL -o "/tmp/core/${CORE}_libretro.js" "$LIBRETRO_WEB/${CORE}_libretro.js"
+          fi
+          sed -e 's/import\.meta\.url/window.__RA_SCRIPT_URL/g' \
+              -e 's/^export default \(libretro_[A-Za-z0-9_]*\);$/window.\1=\1;/' \
+              "/tmp/core/${CORE}_libretro.js" > "site/cores/${CORE}_libretro.js"
+          cp "/tmp/core/${CORE}_libretro.wasm" site/cores/
+          ls -la site/cores
+
+      - name: Site
+        run: |
+          mkdir -p /tmp/bundle site/assets/frontend
+          cd /tmp/bundle
+          for p in aa ab ac ad ae; do curl -fsSL -o "bundle.zip.$p" "$LIBRETRO_WEB/assets/frontend/bundle.zip.$p"; done
+          cat bundle.zip.a? > full.zip
+          unzip -q full.zip 'bundle/info/*' 'bundle/autoconfig/*' 'bundle/assets/rgui/*' 'bundle/assets/pkg/osd-font.ttf' 'bundle/assets/pkg/fallback-font.ttf'
+          zip -qr9 "$GITHUB_WORKSPACE/site/assets/frontend/bundle.zip" bundle
+          cd "$GITHUB_WORKSPACE"
+          cp -r app/. site/
+
+      - name: ROMs de teste (montadas aqui, sem jogos comerciais)
+        run: |
+          mkdir -p /tmp/roms
+          python3 - <<'EOF'
+          import struct
+          def rom(code):
+              r = bytearray(0x20000)
+              struct.pack_into(">II", r, 0, 0x00FF0000, 0x200)       # SP, PC
+              r[0x100:0x110] = b"SEGA 32X        "
+              r[0x200:0x200 + len(code)] = code
+              return bytes(r)
+          loop = bytes.fromhex("60FE")                                  # bra.s *
+          aden = bytes.fromhex("13FC000100A15101")                      # move.b #1,$A15101 (liga o 32X)
+          open("/tmp/roms/controle.md", "wb").write(rom(loop))
+          open("/tmp/roms/liga32x.32x", "wb").write(rom(aden + loop))
+          open("/tmp/roms/so-extensao.32x", "wb").write(rom(loop))
+          EOF
+          ls -la /tmp/roms
+
+      - name: Rodar
+        run: |
+          npm install --no-save --prefix /tmp/pw playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+          (cd site && python3 -m http.server 8000 >/dev/null 2>&1 &)
+          (python3 tools/rom-server.py /tmp/roms 8001 >/dev/null 2>&1 &)
+          sleep 1
+          cp tools/core-probe.mjs /tmp/pw/
+          for r in controle.md so-extensao.32x liga32x.32x; do
+            node /tmp/pw/core-probe.mjs http://localhost:8000/ http://localhost:8001/ "${{ inputs.emulator }}" "$r" 15 || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: probe-*.png
