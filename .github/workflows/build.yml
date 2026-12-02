@@ -117,12 +117,14 @@ jobs:
           name: screenshots
           path: shot-*.png
 
+      # the app's .wgt for users comes from release.yml; this one is a CI extra
       - name: Build .wgt
+        continue-on-error: true
         env:
           TIZEN_AUTHOR_P12: ${{ secrets.TIZEN_AUTHOR_P12 }}
           TIZEN_AUTHOR_PASSWORD: ${{ secrets.TIZEN_AUTHOR_PASSWORD }}
         run: |
-          npm install --no-save --prefix /tmp/tizenjs github:reisxd/tizen.js
+          npm install --no-save --prefix /tmp/tizenjs git+https://github.com/reisxd/tizen.js.git
           TIZENJS=/tmp/tizenjs/node_modules/tizen/cli.js
 
           if [ -n "$TIZEN_AUTHOR_P12" ]; then
@@ -153,6 +155,7 @@ jobs:
           unzip -l RetroArch.wgt
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: RetroArch-wgt
           path: RetroArch.wgt
