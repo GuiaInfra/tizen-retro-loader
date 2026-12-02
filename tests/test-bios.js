@@ -7,10 +7,12 @@ const { JSDOM } = require("jsdom");
 const APP = require("path").join(__dirname, "..", "app");
 let appJs = fs.readFileSync(path.join(APP, "app.js"), "utf8");
 // intercept: the ROM set that would be written into RetroArch's filesystem
+// \r?\n: no Windows o git pode trazer app.js com CRLF
 appJs = appJs.replace(
-  "pendingRom = { main: name, files: files };\n      startCore(selectedCore);",
-  "pendingRom = { main: name, files: files };\n      window.__captured = pendingRom; window.__core = selectedCore;"
+  /pendingRom = \{ main: name, files: files \};(\r?\n\s*)startCore\(selectedCore\);/,
+  "pendingRom = { main: name, files: files };$1window.__captured = pendingRom; window.__core = selectedCore;"
 );
+if (!appJs.includes("window.__core = selectedCore")) throw new Error("ponto de interceptação não encontrado em app.js");
 const html = fs.readFileSync(path.join(APP, "index.html"), "utf8")
   .replace(/<script src="[^"]+"><\/script>/g, "");
 
