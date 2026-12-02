@@ -1,4 +1,4 @@
-# Preparar pendrive
+# Retro Loader Prep (preparar pendrive)
 
 Organiza uma pasta do PC para que o conteúdo dela possa ser copiado direto para
 a raiz do pendrive do Tizen Retro Loader. A TV não precisa baixar capas nem bancos de dados.

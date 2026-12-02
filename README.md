@@ -34,8 +34,8 @@ any Samsung TV with Tizen 6.5 or newer (2022+).
 
 1. Enable **Developer Mode** on the TV: Apps → App settings → type `12345` →
    On → enter the IP of your phone/PC → restart the TV (hold power 2 s).
-2. Install [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung/releases)
-   (Android, Windows, macOS, Linux).
+2. Install [Apps2Samsung v3.3.1](https://github.com/Apps2Samsung/Apps2Samsung/releases/tag/v3.3.1)
+   (Android, Windows, macOS, Linux; Windows: `winget install -e --id Apps2Samsung.Apps2Samsung`).
 3. Build or download `TizenRetroLoader-x.y.z.wgt` and install it with
    **Install → WGT / TPK file**. Apps2Samsung signs it with your certificate.
 
@@ -52,6 +52,16 @@ downloaded at runtime (nothing copyrighted is bundled).
 ```
 
 Use only games and BIOS files you own.
+
+## Retro Loader Prep (optional, PC)
+
+A Windows tool (Node.js + 7-Zip) that turns a folder of downloaded games into a ready
+USB drive: identifies each ROM by CRC against the libretro DATs, renames it, extracts
+console archives, keeps arcade zips intact, validates BIOS by MD5, downloads covers and
+writes the library in the app's format. Duplicates and files the app can't run go to the
+Recycle Bin; a report explains every file. Download `RetroLoaderPrep-x.y.z.zip` from the
+release; instructions (Portuguese) in [tools/preparar-pendrive/LEIAME.md](tools/preparar-pendrive/LEIAME.md).
+Without it, the TV does the same identification with **Update covers**.
 
 ## Build
 
