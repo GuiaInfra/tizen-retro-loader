@@ -333,7 +333,7 @@ async function processRoot(o) {
    }
    waiting = 0;
    walk(o.dest, []);
-   if (!inputs.length) { log.add("INFO", "Nada novo para processar."); return ops; }
+   if (!inputs.length) { log.add("INFO", "Nada novo para processar."); ops.empty = true; return ops; }
 
    /* item: { p, parts, original, archive? } — archive: o pacote de onde saiu (vai para a Lixeira se tudo der certo) */
    const archives = new Map();   /* p -> { ok: bool, parts } */
@@ -720,6 +720,7 @@ async function runOnce(o) {
    ];
    resumo.forEach(l => { log.lines.push(l); console.log(l); });
    const rep = path.join(o.dest, o.simular ? "relatorio-simulacao.txt" : "relatorio-preparacao.txt");
+   if (ops.empty && o.vigiar && fs.existsSync(rep)) return;   /* mantém o relatório da última rodada útil */
    fs.writeFileSync(rep, "\ufeff" + log.lines.join("\r\n") + "\r\n");
    console.log("Relatório: " + rep);
 }
@@ -728,20 +729,19 @@ function watch(o) {
    const inbox = path.join(o.dest, INBOX);
    fs.mkdirSync(inbox, { recursive: true });
    let timer = null, busy = false, again = false;
-   const sizes = () => { let s = 0; (function w(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) w(p); else s += fs.statSync(p).size; } })(inbox); return s; };
    async function go() {
       if (busy) { again = true; return; }
       if (!fs.readdirSync(inbox).length) return;
-      /* espera a cópia terminar: tamanho estável por 10 s */
-      let a = sizes();
-      for (;;) { await new Promise(r => setTimeout(r, 10000)); const b = sizes(); if (a === b) break; a = b; }
+      /* cada arquivo só entra depois de 2 min sem alteração (ver walk): um download
+         grande em andamento não segura os outros */
       busy = true;
       try { await runOnce(o); } catch (e) { console.error("Falhou:", e); }
       busy = false;
       if (again) { again = false; schedule(); }
-      else if (waiting) { clearTimeout(timer); timer = setTimeout(go, 60000); }   /* tenta de novo em 1 min */
+      else if (waiting) setTimeout(schedule, 60000);   /* tenta de novo em 1 min */
    }
-   function schedule() { clearTimeout(timer); timer = setTimeout(go, 5000); }
+   /* não reinicia a contagem a cada evento: um download gravando sem parar não pode adiar tudo */
+   function schedule() { if (!timer) timer = setTimeout(() => { timer = null; go(); }, 5000); }
    fs.watch(inbox, { recursive: true }, schedule);
    console.log("Vigiando " + inbox + " (Ctrl+C para sair)");
    schedule();
