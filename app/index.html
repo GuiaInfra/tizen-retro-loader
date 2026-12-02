@@ -62,23 +62,35 @@
          <p class="muted">BIOS: pasta <code>bios</code> na raiz do pendrive (neogeo.zip, scph1001.bin…). Menu no controle: L3 + R3.</p>
       </section>
 
-      <!-- [plus] game library: cover flow -->
+      <!-- [plus] game library (main screen, USB Loader GX style) -->
       <section id="screen-library" class="screen">
-         <div class="lib-head">
-            <h2 id="lib-title"></h2>
-            <div id="lib-count" class="muted"></div>
-         </div>
+         <nav id="topbar" class="topbar">
+            <div id="sys-tabs" class="sys-tabs"></div>
+            <div class="top-actions">
+               <button class="btn tb" id="tb-search" title="Buscar"></button>
+               <button class="btn tb" id="tb-fav" title="Só favoritos"></button>
+               <button class="btn tb" id="tb-all" title="Todos os consoles"></button>
+            </div>
+         </nav>
          <div id="coverflow" class="coverflow" tabindex="-1"><div id="cf-track" class="cf-track"></div></div>
          <div id="lib-info" class="lib-info"></div>
-         <div class="row lib-bar">
-            <button class="btn small" id="lib-play">▶ Jogar</button>
-            <button class="btn small" id="lib-search">🔍 Buscar</button>
-            <button class="btn small" id="lib-update">⟳ Atualizar capas</button>
-            <button class="btn small" id="lib-fix">✎ Identificar</button>
-            <button class="btn small" id="lib-core">Emulador</button>
-            <button class="btn small" id="lib-folder">📁 Pasta</button>
-         </div>
-         <div class="muted hint">◀ ▶ navegar · L1/R1 ou CH −/+ pular 10 · Quadrado/Amarelo buscar · Triângulo/Azul atualizar capas</div>
+         <div id="big-clock" class="big-clock"></div>
+         <footer id="dock" class="dock">
+            <button class="btn dock-round" id="lib-setup" title="Configurações"></button>
+            <div class="dock-mid">
+               <div class="dock-row">
+                  <button class="btn dk" id="lib-play"></button>
+                  <button class="btn dk" id="lib-fav"></button>
+                  <button class="btn dk" id="lib-cover"></button>
+                  <button class="btn dk" id="lib-update"></button>
+                  <button class="btn dk" id="lib-fix"></button>
+                  <button class="btn dk" id="lib-core"></button>
+                  <button class="btn dk" id="lib-folder"></button>
+               </div>
+               <div id="lib-count" class="lib-count"></div>
+            </div>
+            <button class="btn dock-round" id="lib-exit" title="Sair para a TV"></button>
+         </footer>
       </section>
 
       <!-- [plus] generic picker: folders, search results, emulators -->
@@ -110,7 +122,19 @@
       </section>
 
       <section id="screen-help" class="screen">
-         <h2>Remote keys (in game)</h2>
+         <h2>Atalhos</h2>
+         <table class="keys">
+            <tr><td>◀ ▶ / D-Pad</td><td>passar os jogos</td></tr>
+            <tr><td>▲ / ▼</td><td>barra de consoles (topo) / barra de botões (base)</td></tr>
+            <tr><td>L2 / R2</td><td>console anterior / próximo</td></tr>
+            <tr><td>L1 / R1 · CH − / +</td><td>pular 10 jogos</td></tr>
+            <tr><td>Share</td><td>marcar / desmarcar favorito</td></tr>
+            <tr><td>Quadrado · Amarelo</td><td>buscar</td></tr>
+            <tr><td>Triângulo · Azul</td><td>atualizar capas</td></tr>
+            <tr><td>Options · Verde</td><td>identificar o jogo</td></tr>
+            <tr><td>Voltar</td><td>configurações</td></tr>
+         </table>
+         <h2 style="margin-top:28px">Controle remoto no jogo</h2>
          <table class="keys">
             <tr><td>Arrow keys</td><td>D-Pad</td></tr>
             <tr><td>OK</td><td>A (confirm in menus)</td></tr>

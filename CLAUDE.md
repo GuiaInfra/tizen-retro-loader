@@ -7,7 +7,7 @@ próximos passos ficam em `PENDENCIAS.md`, atualizado no fim de cada etapa.
 ## O que é
 App web (.wgt) para TV Samsung Tizen que roda RetroArch (WebAssembly) com
 biblioteca em cover flow. Fork de `Sype0/retroarch-tizen` (v0.3.2, RetroArch 1.22.2).
-Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.4.1**.
+Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão **0.5.0**.
 
 ## Ambiente do usuário
 - TV **QN50Q60DAGXZD** (Q60D 2024), **Tizen 9.0 / Chromium 120**, 1 GB livre.
@@ -23,7 +23,9 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
 - `app/app.js` — launcher original + [plus]: BIOS do pendrive (`/bios` → system/ e ROM dir),
   `.cue/.m3u/.ccd`, re-anúncio do gamepad (bug do rwebpad), Quit volta ao launcher,
   override cfg (system/saves/states/fps), API `window.RAPlus`.
-- `app/library.js` — canais de console, cover flow, Atualizar capas (DAT libretro-database:
+- `app/library.js` — tela principal (0.5): abas dos consoles achados no pendrive, cover flow em arco,
+  favoritos (`fav` no library/<console>.json), trocar capa (`ck`), configurações; abre no último
+  console (`rap_lastConsole`, Arcade na primeira vez). Antes: canais de console, cover flow, Atualizar capas (DAT libretro-database:
   CRC/nome/fuzzy), Identificar/renomear, busca, pasta e emulador por console.
   Dados no pendrive: `/retroarchplus/{covers,db,library}`. `cv` relativo (`retroarchplus/...`)
   é resolvido para a raiz do pendrive ao carregar (capas preparadas no PC).

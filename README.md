@@ -9,7 +9,7 @@ any Samsung TV with Tizen 6.5 or newer (2022+).
 ![Home](docs/screenshot-home.png)
 ![Library](docs/screenshot-library.png)
 
-> Status: **0.4.1 (beta)**. Version 1.0 will come after more testing on real TVs.
+> Status: **0.5.0 (beta)**. Version 1.0 will come after more testing on real TVs.
 
 ## Features
 
