@@ -8,7 +8,7 @@ on:
       version:
         description: "Versão (ex.: 0.4.0)"
         required: true
-        default: "0.4.0"
+        default: "0.4.1"
       prerelease:
         description: "Marcar como beta (pre-release)"
         type: boolean
@@ -37,6 +37,20 @@ jobs:
           (cd wgt && zip -qr9 -X "../TizenRetroLoader-$V.wgt" .)
           ls -la "TizenRetroLoader-$V.wgt"
 
+      - name: Montar o Retro Loader Prep (ferramenta do PC)
+        env:
+          V: ${{ inputs.version }}
+        run: |
+          set -e
+          P="RetroLoaderPrep"
+          mkdir -p "$P/tools" "$P/app"
+          cp -r tools/preparar-pendrive "$P/tools/"
+          cp app/library.js "$P/app/"
+          cp LICENSE "$P/"
+          (cd "$P" && zip -qr9 -X "../RetroLoaderPrep-$V.zip" .)
+          sed "s/{V}/$V/g" docs/RELEASE.md > notes.md
+          ls -la "RetroLoaderPrep-$V.zip"
+
       - name: Criar o Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,8 +59,8 @@ jobs:
         run: |
           FLAG=""
           [ "$PRE" = "true" ] && FLAG="--prerelease"
-          gh release create "v$V" "TizenRetroLoader-$V.wgt" \
+          gh release create "v$V" "TizenRetroLoader-$V.wgt" "RetroLoaderPrep-$V.zip" \
             --target "$GITHUB_SHA" \
             --title "Tizen Retro Loader $V" \
-            --notes "Instale o .wgt pelo Apps2Samsung → Instalar → Arquivo WGT/TPK. Novidades e pendências: veja o CLAUDE.md e o README." \
+            --notes-file notes.md \
             $FLAG
