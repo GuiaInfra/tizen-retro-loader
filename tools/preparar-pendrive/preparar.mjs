@@ -366,11 +366,19 @@ async function processRoot(o) {
       if (!refs.length || files.some(f => !f)) return toRevisar(it, "o .cue cita faixas que não estão na mesma pasta");
       files.forEach(f => done.add(f.p));
       const hint = hintOf(it.parts);
-      const c = hint && hint.disc ? hint : consoleById("psx");
-      const db = await loadDb(c, c.sys, o);
       const crcs = [];
       for (const f of files) crcs.push((await hashFile(f.p)).crc);
-      const hit = db && db.byCrc[crcs[0]];
+      /* sem pista no nome: procura o CRC da 1ª faixa em todos os consoles de CD (PS1, Sega CD) */
+      const discCs = hint && hint.disc ? [hint] : L.CONSOLES.filter(x => x.disc && x.sys);
+      let c = null, hit = null;
+      for (const dc of discCs) {
+         const db = await loadDb(dc, dc.sys, o);
+         if (db && db.byCrc[crcs[0]]) { c = dc; hit = db.byCrc[crcs[0]]; break; }
+      }
+      if (!c) {
+         if (discCs.length > 1) { files.forEach(f => done.delete(f.p)); return toRevisar(it, "jogo de CD fora das DATs e sem o nome do console na pasta (ponha em _entrada/PS1 ou _entrada/Sega CD)"); }
+         c = discCs[0];
+      }
       const game = hit ? hit.game : null;
       const folder = safeFile(game ? game.name : baseOf(path.basename(it.p)));
       let newCue = text;

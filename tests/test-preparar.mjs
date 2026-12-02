@@ -39,6 +39,7 @@ const ken = bytes(4000, 20);   /* jogo de teste com CRC conhecido na DAT do Mast
 fs.appendFileSync(path.join(dats, "Sega - Master System - Mark III.dat"), `\ngame (\n\tname "Kenseiden (Brazil) (Teste)"\n\trom ( name "Kenseiden (Brazil) (Teste).sms" size 4000 crc ${crcOf(ken)} )\n)\n`);
 const t1 = bytes(4096, 1), t2 = bytes(2048, 2);
 fs.writeFileSync(path.join(dats, "Sony - PlayStation.dat"), `clrmamepro (\n\tname "Sony - PlayStation"\n)\n\ngame (\n\tname "Castle Test (USA)"\n\trom ( name "Castle Test (USA).cue" size 10 crc 00000000 )\n\trom ( name "Castle Test (USA) (Track 1).bin" size 4096 crc ${crcOf(t1)} )\n\trom ( name "Castle Test (USA) (Track 2).bin" size 2048 crc ${crcOf(t2)} )\n)\n\ngame (\n\tname "Constructor (Europe)"\n\trom ( name "Constructor (Europe).cue" size 10 crc 11111111 )\n)\n`);
+fs.writeFileSync(path.join(dats, "Sega - Mega-CD - Sega CD.dat"), `clrmamepro (\n\tname "Sega - Mega-CD - Sega CD"\n)\n\ngame (\n\tname "Sonic Test CD (USA)"\n\trom ( name "Sonic Test CD (USA).cue" size 10 crc 22222222 )\n\trom ( name "Sonic Test CD (USA).bin" size 3000 crc ${crcOf(bytes(3000, 21))} )\n)\n`);
 const biosA = bytes(1024, 3), biosB = bytes(1024, 4);
 fs.writeFileSync(path.join(dats, "System.dat"), `clrmamepro (\n\tname "System"\n)\ngame (\n\tname "System"\n\tcomment "Sony - PlayStation"\n\trom ( name scph1001.bin size 1024 crc ${crcOf(biosA)} md5 ${md5(biosA)} )\n\trom ( name scph5000.bin size 1024 crc ${crcOf(biosB)} md5 ${md5(biosB)} )\n)\n`);
 
@@ -66,6 +67,9 @@ pack("Nintendo 64/F-Zero X.zip", { "F-Zero X (USA).z64": fz });
 pack("Nintendo 64-DD #ROMS.7z", { "jogo.ndd": bytes(500, 14) });
 put("_entrada/qwzx.gg", bytes(700, 15));
 put("estranho.xyz", Buffer.from("?"));
+/* CD do Sega CD sem pista no nome: achado pelo CRC na DAT do Sega CD */
+const sc = bytes(3000, 21);
+pack("_entrada/Sonic.7z", { "sonic.cue": Buffer.from('FILE "sonic.bin" BINARY\r\n  TRACK 01 MODE1/2352\r\n'), "sonic.bin": sc });
 put("_entrada/sem-console.bin", bytes(900, 19));   /* .bin com CRC desconhecido e sem pista: indeciso */
 
 // ---------- capas: só existe a do Kenseiden ----------
@@ -106,6 +110,7 @@ check("BIOS PS1 não usada fora do pendrive", !t.some(f => /scph5000|SCPH-5000/i
 const castle = t.filter(f => f.startsWith("roms/psx/"));
 check("CD identificado pela Redump e renomeado", ["roms/psx/Castle Test (USA)/Castle Test (USA).cue", "roms/psx/Castle Test (USA)/Castle Test (USA) (Track 1).bin", "roms/psx/Castle Test (USA)/Castle Test (USA) (Track 2).bin"].every(has), castle);
 const cue = fs.readFileSync(path.join(dest, "roms/psx/Castle Test (USA)/Castle Test (USA).cue"), "utf8");
+check("CD do Sega CD sem pista identificado pelo CRC", has("roms/segacd/Sonic Test CD (USA)/Sonic Test CD (USA).bin"), t.filter(f => /segacd|sonic/i.test(f)));
 check(".cue reescrito com os novos nomes", cue.includes('FILE "Castle Test (USA) (Track 1).bin"') && cue.includes('FILE "Castle Test (USA) (Track 2).bin"') && !cue.includes("Castle 1.bin"));
 check("N64 duplicado vira um só", t.filter(f => f.startsWith("roms/n64/")).length === 1, t.filter(f => f.startsWith("roms/n64/")));
 check("_entrada processada (gg)", has("roms/gg/qwzx.gg") && fs.readdirSync(path.join(dest, "_entrada")).length === 0);
