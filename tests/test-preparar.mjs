@@ -83,7 +83,7 @@ const base = `http://127.0.0.1:${srv.address().port}/`;
 const tree = d => { const out = []; (function w(x, rel) { if (!fs.existsSync(x)) return; for (const e of fs.readdirSync(x, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) { const r = rel ? rel + "/" + e.name : e.name; if (e.isDirectory()) w(path.join(x, e.name), r); else out.push(r); } })(d, ""); return out; };
 const runAsync = (...a) => new Promise(res => { const p = require_spawn(a); let out = ""; p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d); p.on("close", code => res({ status: code, stdout: out })); });
 import { spawn } from "node:child_process";
-function require_spawn(a) { return spawn(process.execPath, [TOOL, dest, `--dat-dir=${dats}`, `--thumb-base=${base}`, "--lixeira=mover", ...a]); }
+function require_spawn(a) { return spawn(process.execPath, [TOOL, dest, `--dat-dir=${dats}`, `--thumb-base=${base}`, "--lixeira=mover", "--espera=0", ...a]); }
 
 // ---------- 1) simulação: nada muda ----------
 const before = tree(dest);
@@ -127,7 +127,14 @@ const orig = tree(dest + "_originais");
 check("originais guardados (sem Lixeira)", orig.includes("Master System/Kenseiden.zip") && orig.includes("PS1/biosdl/SCPH-5000.bin") && orig.includes("Sega 32X/Bios/[BIOS] 32X M68000 (USA).bin"), orig);
 check("relatório gravado", has("relatorio-preparacao.txt"));
 
-// ---------- 3) segunda execução: nada novo ----------
+// ---------- 3) download em andamento não é tocado ----------
+put("_entrada/jogo.zip.crdownload", bytes(100, 22));
+put("_entrada/recente.sms", bytes(100, 23));
+const dl = await new Promise(res => { const p = spawn(process.execPath, [TOOL, dest, `--dat-dir=${dats}`, `--thumb-base=${base}`, "--lixeira=mover"]); let out = ""; p.stdout.on("data", d => out += d); p.on("close", c => res({ status: c, stdout: out })); });
+check("download em andamento e arquivo recente ficam na _entrada", dl.status === 0 && /AGUARDA/.test(dl.stdout) && fs.existsSync(path.join(dest, "_entrada/jogo.zip.crdownload")) && fs.existsSync(path.join(dest, "_entrada/recente.sms")));
+fs.rmSync(path.join(dest, "_entrada/jogo.zip.crdownload")); fs.rmSync(path.join(dest, "_entrada/recente.sms"));
+
+// ---------- 4) segunda execução: nada novo ----------
 const again = await runAsync();
 check("segunda execução não mexe em nada", again.status === 0 && /Nada novo/.test(again.stdout) && JSON.stringify(tree(dest).filter(f => !/^relatorio/.test(f))) === JSON.stringify(t.filter(f => !/^relatorio/.test(f))));
 

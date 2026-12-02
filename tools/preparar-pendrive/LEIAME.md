@@ -32,6 +32,7 @@ powershell -ExecutionPolicy Bypass -File instalar-tarefa.ps1 -Remover
 | Capas | baixadas do libretro-thumbnails para `retroarchplus/covers/` |
 | Duplicados, lixo e BIOS que o emulador não usa | Lixeira do Windows (disco sem Lixeira: `<pasta>_originais`) |
 | Incompatível: extensão que nenhum console do app usa, arcade fora da DAT do FBNeo (Atomiswave, Naomi…), pacote corrompido | Lixeira, marcado `INCOMPAT` no relatório |
+| Download em andamento (`.crdownload`, `.part`…) ou arquivo alterado há menos de 2 min | não é tocado; entra na próxima rodada (a tarefa tenta a cada minuto) |
 | Indeciso: CRC desconhecido e extensão de mais de um console, `.cue` sem as faixas | `_revisar/` (nunca é apagado) |
 
 Pastas geradas: `roms/`, `bios/`, `retroarchplus/{covers,library,db}`, `_entrada/`, `_revisar/`.
