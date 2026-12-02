@@ -29,6 +29,9 @@ Nome na TV: **Tizen Retro Loader** · id `RtArchPls0.RetroArchPlus` · versão *
   CRC/nome/fuzzy), Identificar/renomear, busca, pasta e emulador por console.
   Dados no pendrive: `/retroarchplus/{covers,db,library}`. `cv` relativo (`retroarchplus/...`)
   é resolvido para a raiz do pendrive ao carregar (capas preparadas no PC).
+- `app/usbfs.js` — arquivos de jogo do pendrive acima de 16 MB viram nós do FS do núcleo lidos
+  sob demanda (Tizen FileHandle seek+readData, cache de 512 KB) em `/content`, em vez de ir
+  para a RAM (CDs de PS1 fechavam o app). Teste: `node tests/test-usbfs.js` (sql.js no NODE_PATH).
 - `tools/preparar-pendrive/` — Node + 7-Zip no Windows: organiza a pasta de jogos do PC
   (roms/<console>, bios/, capas, library e db no formato do app) para copiar ao pendrive.
   Vigia `<pasta>/_entrada` por tarefa agendada (`instalar-tarefa.ps1`). Teste:

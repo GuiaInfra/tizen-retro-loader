@@ -16,8 +16,9 @@ CPS-1 abre por padrão no FBA 2012 CPS-1 (lista do gamelist.txt do núcleo); Neo
 Falta:
 5. 32X: "Could not start PicoDrive: unreachable" em todos (hipótese: trap WASM, compilar do
    fonte via extra-cores.yml + smoke test com homebrew).
-6. PS1 grande fecha o app / reiniciou a TV: o CD inteiro vai para a RAM (readUsbFile + BrowserFS
-   InMemory). Fazer leitura sob demanda do pendrive; paliativo: aviso de tamanho e CHD.
+6. PS1 grande fecha o app / reiniciou a TV: o CD inteiro ia para a RAM. **Feito** em
+   `claude/jogos-grandes` (app/usbfs.js): arquivos > 16 MB lidos do pendrive sob demanda.
+   Testar na TV: Gran Turismo e Castlevania; também o KOF 2003 (item 7, zip de 80 MB).
 7. KOF 2003 (80 MB) fecha o app nos dois núcleos (criptografado? romset?).
 8. Áudio estourando no Neo Geo Cup 98 nos dois núcleos (driver de áudio web, buffer).
 11. N64 (Star Fox 64): listras amarelas e lento; GLideN64 em GLES2; avaliar GLES3/WebGL2,

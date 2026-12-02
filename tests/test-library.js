@@ -94,6 +94,7 @@ w.URL.revokeObjectURL = () => {};
 w.eval("window.__raEarlyErrors=[]; window.raShowError=function(m){document.getElementById('errors').textContent+=m+'\\n';};");
 w.eval("window.qrcode=function(){return {addData(){},make(){},createSvgTag(){return ''}}}; window.BrowserFS={};");
 w.eval(fs.readFileSync(path.join(APP, "cores.js"), "utf8"));
+w.eval(fs.readFileSync(path.join(APP, "usbfs.js"), "utf8"));
 w.eval(fs.readFileSync(path.join(APP, "library.js"), "utf8"));
 let appJs = fs.readFileSync(path.join(APP, "app.js"), "utf8");
 appJs = appJs.replace("function initPhoneLink() {", "function initPhoneLink() { return;");
