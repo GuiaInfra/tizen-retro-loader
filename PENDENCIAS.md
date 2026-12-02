@@ -14,8 +14,10 @@ Corrigido em `claude/correcoes-041` (entra na 0.5.0):
 10. Retro Loader Prep: ISO de PSP vai para _revisar;
 CPS-1 abre por padrão no FBA 2012 CPS-1 (lista do gamelist.txt do núcleo); Neo Geo já era FBA 2012.
 Falta:
-5. 32X: "Could not start PicoDrive: unreachable" em todos (hipótese: trap WASM, compilar do
-   fonte via extra-cores.yml + smoke test com homebrew).
+5. 32X: **corrigido no núcleo** (branch `claude/picodrive`): o PicoDrive web quebrava em qualquer
+   ROM por (a) `mmap` com assinatura errada no memmap.h (trap "unreachable") e (b) dica de endereço
+   recusada pelo Emscripten. Compilado no extra-cores.yml; diagnóstico mostra "32X startup" sem
+   erro. App busca o PicoDrive no GitHub Pages do repositório (rodar Build no main). Testar na TV.
 6. PS1 grande fecha o app / reiniciou a TV: o CD inteiro ia para a RAM. **Feito** em
    `claude/jogos-grandes` (app/usbfs.js): arquivos > 16 MB lidos do pendrive sob demanda.
    Testar na TV: Gran Turismo e Castlevania; também o KOF 2003 (item 7, zip de 80 MB).
