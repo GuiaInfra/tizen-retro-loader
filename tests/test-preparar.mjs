@@ -38,7 +38,7 @@ for (const f of ["Sega - Master System - Mark III.dat", "FBNeo - Arcade Games.da
 const ken = bytes(4000, 20);   /* jogo de teste com CRC conhecido na DAT do Master System */
 fs.appendFileSync(path.join(dats, "Sega - Master System - Mark III.dat"), `\ngame (\n\tname "Kenseiden (Brazil) (Teste)"\n\trom ( name "Kenseiden (Brazil) (Teste).sms" size 4000 crc ${crcOf(ken)} )\n)\n`);
 const t1 = bytes(4096, 1), t2 = bytes(2048, 2);
-fs.writeFileSync(path.join(dats, "Sony - PlayStation.dat"), `clrmamepro (\n\tname "Sony - PlayStation"\n)\n\ngame (\n\tname "Castle Test (USA)"\n\trom ( name "Castle Test (USA).cue" size 10 crc 00000000 )\n\trom ( name "Castle Test (USA) (Track 1).bin" size 4096 crc ${crcOf(t1)} )\n\trom ( name "Castle Test (USA) (Track 2).bin" size 2048 crc ${crcOf(t2)} )\n)\n`);
+fs.writeFileSync(path.join(dats, "Sony - PlayStation.dat"), `clrmamepro (\n\tname "Sony - PlayStation"\n)\n\ngame (\n\tname "Castle Test (USA)"\n\trom ( name "Castle Test (USA).cue" size 10 crc 00000000 )\n\trom ( name "Castle Test (USA) (Track 1).bin" size 4096 crc ${crcOf(t1)} )\n\trom ( name "Castle Test (USA) (Track 2).bin" size 2048 crc ${crcOf(t2)} )\n)\n\ngame (\n\tname "Constructor (Europe)"\n\trom ( name "Constructor (Europe).cue" size 10 crc 11111111 )\n)\n`);
 const biosA = bytes(1024, 3), biosB = bytes(1024, 4);
 fs.writeFileSync(path.join(dats, "System.dat"), `clrmamepro (\n\tname "System"\n)\ngame (\n\tname "System"\n\tcomment "Sony - PlayStation"\n\trom ( name scph1001.bin size 1024 crc ${crcOf(biosA)} md5 ${md5(biosA)} )\n\trom ( name scph5000.bin size 1024 crc ${crcOf(biosB)} md5 ${md5(biosB)} )\n)\n`);
 
@@ -48,7 +48,13 @@ pack("Master System/Kenseiden.zip", { "kenseidn.sms": ken });
 pack("Master System/Golden Axe Warrior.zip", { "gaw.sms": bytes(3000, 5) });
 pack("Master System #ROMS.7z", { "Alex Kidd.sms": bytes(2000, 6), "leia.txt": Buffer.from("x") });
 pack("NeoGeo/mslug.zip", { "201-p1.p1": bytes(100, 7), "201-c1.c1": bytes(100, 8) });
-pack("NeoGeo/neogeo_bios.zip", { "000-lo.lo": bytes(64, 9), "sfix.sfix": bytes(64, 10), "sp-s2.sp1": bytes(64, 11) });
+/* como o download do archive.org: neogeo_bios.zip > neogeo_bios.zip > neogeo.zip */
+pack("x/neogeo.zip", { "000-lo.lo": bytes(64, 9), "sfix.sfix": bytes(64, 10), "sp-s2.sp1": bytes(64, 11) });
+pack("x/neogeo_bios.zip", { "neogeo.zip": fs.readFileSync(path.join(dest, "x/neogeo.zip")) });
+pack("NeoGeo/neogeo_bios.zip", { "neogeo_bios.zip": fs.readFileSync(path.join(dest, "x/neogeo_bios.zip")), "neogeo_bios_files.xml": Buffer.from("<x/>") });
+fs.rmSync(path.join(dest, "x"), { recursive: true });
+pack("NeoGeo/mslug6.zip", { "ax3001f01.bin": bytes(4, 16), "ax3001m01.mrom1": bytes(300, 17) });   /* Atomiswave */
+pack("Mega Drive/columns.zip", { "columns.bin": bytes(1500, 18) });                                  /* nome curto de arcade, mas é MD */
 pack("PS1/Castle.7z", { "Castle.cue": Buffer.from('FILE "Castle 1.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\nFILE "Castle 2.bin" BINARY\r\n  TRACK 02 AUDIO\r\n'), "Castle 1.bin": t1, "Castle 2.bin": t2 });
 put("PS1/biosdl/SCPH-1001.bin", biosA);
 put("PS1/biosdl/SCPH-5000.bin", biosB);
@@ -91,7 +97,9 @@ const sms = t.filter(f => f.startsWith("roms/sms/"));
 check("Kenseiden identificado por CRC e renomeado", sms.some(f => /^roms\/sms\/Kenseiden \(.*\)\.sms$/.test(f)), sms);
 check("SMS sem CRC na DAT mantém o nome", has("roms/sms/gaw.sms") && has("roms/sms/Alex Kidd.sms"), sms);
 check("arcade Neo Geo intacto com nome curto", has("roms/neogeo/mslug.zip"));
-check("neogeo_bios.zip -> bios/neogeo.zip", has("bios/neogeo.zip"));
+check("neogeo_bios.zip aninhado -> bios/neogeo.zip", has("bios/neogeo.zip"), t.filter(f => /neogeo/i.test(f)));
+check("Atomiswave (mslug6) vai para _revisar", has("_revisar/NeoGeo/mslug6.zip") && !t.some(f => /^roms\/.*mslug6/.test(f)));
+check("zip de MD com nome de arcade é extraído", has("roms/md/columns.bin"), t.filter(f => /columns/.test(f)));
 check("BIOS PS1 validada e renomeada", has("bios/scph1001.bin"));
 check("BIOS PS1 não usada fora do pendrive", !t.some(f => /scph5000|SCPH-5000/i.test(f)));
 const castle = t.filter(f => f.startsWith("roms/psx/"));
@@ -107,7 +115,7 @@ const meta = JSON.parse(fs.readFileSync(path.join(dest, "retroarchplus/library/s
 const kn = Object.keys(meta.files).find(k => k.startsWith("Kenseiden"));
 check("library/sms.json no formato do app (cv relativo)", kn && meta.files[kn].st === "ok" && /^retroarchplus\/covers\/sms\//.test(meta.files[kn].cv), meta.files[kn]);
 check("cache das DATs para a TV", has("retroarchplus/db/Sega - Master System - Mark III.json") && JSON.parse(fs.readFileSync(path.join(dest, "retroarchplus/db/Sega - Master System - Mark III.json"))).v === 2);
-check("pastas de origem vazias removidas", !t.some(f => /^(Master System|PS1|NeoGeo|Sega 32X|Nintendo 64)\//.test(f)), t.filter(f => !/^(roms|bios|retroarchplus|_revisar)\//.test(f)));
+check("pastas de origem vazias removidas", !t.some(f => /^(Master System|PS1|NeoGeo|Sega 32X|Nintendo 64|Mega Drive)\//.test(f)), t.filter(f => !/^(roms|bios|retroarchplus|_revisar)\//.test(f)));
 const orig = tree(dest + "_originais");
 check("originais guardados (sem Lixeira)", orig.includes("Master System/Kenseiden.zip") && orig.includes("PS1/biosdl/SCPH-5000.bin") && orig.includes("Sega 32X/Bios/[BIOS] 32X M68000 (USA).bin"), orig);
 check("relatório gravado", has("relatorio-preparacao.txt"));

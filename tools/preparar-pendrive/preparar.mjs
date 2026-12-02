@@ -396,7 +396,10 @@ async function processRoot(o) {
       if (!list) return toRevisar(it, "pacote corrompido ou protegido por senha");
       const names = list.map(x => x.name);
       const hint = hintOf(it.parts);
-      const hasRom = names.some(n => romExts.has(extOf(n)) || discExts.includes(extOf(n)));
+      /* .bin/.rom/.img também aparecem em romsets de arcade: não decidem sozinhos */
+      const ambiguous = ["bin", "rom", "img"];
+      const hasRom = names.some(n => !ambiguous.includes(extOf(n)) && (romExts.has(extOf(n)) || discExts.includes(extOf(n))));
+      const nested = names.some(n => ARCHIVES.includes(extOf(n)));
       const lname = lower(path.basename(it.p));
 
       /* BIOS do Neo Geo */
@@ -411,12 +414,17 @@ async function processRoot(o) {
          return;
       }
       /* arcade: o zip inteiro é o romset, nunca extrair */
-      if (e === "zip" || e === "7z") {
+      if ((e === "zip" || e === "7z") && !nested) {
          const zcrc = (await hashFile(it.p)).crc;
          const hit = arcadeByZip[zcrc];
          const short = arcadeShort[lower(baseOf(path.basename(it.p)))];
          const arcadeHint = hint && hint.arcade;
-         if (hit || ((short || arcadeHint) && !hasRom)) {
+         if (!hit && !short && arcadeHint && !hasRom) {
+            return toRevisar(it, "romset de arcade fora da DAT do FBNeo (ex.: Atomiswave/Naomi ou versão MAME): não roda neste app");
+         }
+         /* só o nome curto bate: um zip com um único .bin pode ser ROM de console (ex.: columns.zip do Mega Drive) */
+         const shortOk = short && !hasRom && (names.length > 1 || arcadeHint);
+         if (hit || shortOk) {
             const c = isNeoGame(names) || (hint && hint.id === "neogeo") ? consoleById("neogeo") : arcadeC;
             const name = hit ? hit.rom.name : path.basename(it.p);
             const game = hit ? hit.game : short;
@@ -424,8 +432,7 @@ async function processRoot(o) {
             if (!t) return;
             log.n.arcade++;
             if (hit) log.add("ARCADE", it.parts.join("/") + " -> " + ops.rel(t) + " (romset confere com a DAT do FBNeo)");
-            else if (short) log.aviso(it.parts.join("/") + " -> " + ops.rel(t) + ": romset diferente da DAT do FBNeo, pode não rodar");
-            else log.aviso(it.parts.join("/") + " -> " + ops.rel(t) + ": não está na DAT do FBNeo (hack ou versão MAME), sem capa e pode não rodar");
+            else log.aviso(it.parts.join("/") + " -> " + ops.rel(t) + ": romset diferente da DAT do FBNeo, pode não rodar");
             ops.placed.push({ c, name: path.basename(t), title: game ? game.name : null, sys: c.sys });
             return;
          }
@@ -488,6 +495,7 @@ async function processRoot(o) {
          log.add("BIOS", it.parts.join("/") + " — BIOS do 32X não é usada pelo PicoDrive (libretro): Lixeira");
          if (it.original) trashOriginal(it, "BIOS 32X não usada"); return;
       }
+      if (hint && hint.id === "psx" && e === "bin" && size === 524288) return toRevisar(it, "BIOS de PS1 que não está na System.dat (versão não usada pelo PCSX ReARMed)");
       if (e === "cue") return processCue(it, siblings);
       if (discExts.includes(e)) {
          const c = hint && hint.disc ? hint : consoleById("psx");

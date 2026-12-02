@@ -405,9 +405,10 @@
    function prepareFuzzy(idx) {
       if (idx._norm) return;
       idx._norm = idx.names.map(norm);
-      idx._byNorm = {};
-      idx._byWord = {};
-      idx._byPre = {};
+      /* no prototype: game names like "Constructor" must not hit Object.prototype */
+      idx._byNorm = Object.create(null);
+      idx._byWord = Object.create(null);
+      idx._byPre = Object.create(null);
       idx._norm.forEach(function (n, i) {
          (idx._byNorm[n] = idx._byNorm[n] || []).push(i);
          n.split(" ").forEach(function (w) {
